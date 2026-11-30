@@ -239,7 +239,10 @@
       cursor: pointer;
       text-align: center;
       text-decoration: none;
-      display: block;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
       transition: background 0.2s;
     }
     .btn-change-pass {
@@ -249,6 +252,13 @@
       margin-bottom: 10px;
     }
     .btn-change-pass:hover { background: #e2e8f0; }
+    .btn-biometric {
+      background: #16a34a;
+      color: #ffffff;
+      margin-bottom: 10px;
+    }
+    .btn-biometric:hover:not(:disabled) { background: #15803d; }
+    .btn-biometric:disabled { opacity: 0.7; cursor: not-allowed; }
     .btn-save-pass {
       background: #2563eb;
       color: #ffffff;
@@ -292,7 +302,7 @@
     </div>
 
     <!-- Quick Navigation -->
-   <div class="menu-section">
+    <div class="menu-section">
       <h2>Quick Navigation</h2>
       <div class="links-grid">
 
@@ -332,14 +342,15 @@
         <% } %>
 
         <% if (user && (user.role === 'admin' || user.can_studio == 1)) { %>
-  <a href="/admission-form-studio" class="nav-card">
-    Form & ID Design Studio
-    <span>Customize Admission Form & ID Card layouts</span>
-  </a>
-<% } %>
+          <a href="/admission-form-studio" class="nav-card">
+            Form & ID Design Studio
+            <span>Customize Admission Form & ID Card layouts</span>
+          </a>
+        <% } %>
 
       </div>
     </div>
+  </div>
 
   <!-- Profile Popup Modal -->
   <div id="profileModal" class="profile-modal" onclick="if(event.target === this) closeProfileModal()">
@@ -382,10 +393,27 @@
         Change Password
       </button>
 
+      <button type="button" id="enableBioBtn" class="modal-btn btn-biometric">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M2 12C2 6.5 6.5 2 12 2a10 10 0 0 1 8 4"></path>
+          <path d="M5 19.5C5.5 18 6 15 6 12c0-.7.12-1.37.34-2"></path>
+          <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"></path>
+          <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"></path>
+          <path d="M8.65 22c.21-.66.45-1.32.57-2"></path>
+          <path d="M14 13.12c0 2.38 0 6.38-1 8.88"></path>
+          <path d="M2 16h.01"></path>
+          <path d="M21.8 16c.2-2 .131-5.354 0-6"></path>
+          <path d="M9 6.8a6 6 0 0 1 9 5.2c0 .47 0 1.17-.02 2"></path>
+        </svg>
+        Enable Biometric Login
+      </button>
+
       <a href="/logout" class="modal-btn btn-modal-logout">Logout</a>
     </div>
   </div>
 
+  <!-- Scripts -->
+  <script src="https://unpkg.com/@simplewebauthn/browser/dist/bundle/index.umd.min.js"></script>
   <script>
     function openProfileModal() {
       document.getElementById('profileModal').style.display = 'flex';
@@ -435,6 +463,43 @@
         btn.innerText = 'Update Password';
       }
     }
+
+    // Biometric Registration Script
+    const { startRegistration } = SimpleWebAuthnBrowser;
+    const enableBioBtn = document.getElementById('enableBioBtn');
+
+    enableBioBtn.addEventListener('click', async () => {
+      enableBioBtn.disabled = true;
+      const originalText = enableBioBtn.innerHTML;
+      enableBioBtn.innerText = 'Setting up...';
+
+      try {
+        const optRes = await fetch('/biometric/register-options', { method: 'POST' });
+        const options = await optRes.json();
+        if (!optRes.ok) throw new Error(options.error || 'Failed to get options');
+
+        const attResp = await startRegistration({ optionsJSON: options });
+
+        const verRes = await fetch('/biometric/register-verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ credential: attResp })
+        });
+        const verData = await verRes.json();
+
+        if (verData.verified) {
+          alert('വിജയിച്ചു! ഇനി മുതൽ നിങ്ങൾക്ക് Biometric വഴി ലോഗിൻ ചെയ്യാം.');
+          enableBioBtn.innerText = '✓ Biometric Enabled';
+          enableBioBtn.style.background = '#0f172a';
+        } else {
+          throw new Error(verData.error || 'Verification failed');
+        }
+      } catch (err) {
+        alert('Error: ' + (err.message || 'Biometric setup cancelled'));
+        enableBioBtn.innerHTML = originalText;
+        enableBioBtn.disabled = false;
+      }
+    });
   </script>
 
 </body>

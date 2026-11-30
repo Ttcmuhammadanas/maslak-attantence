@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://unpkg.com/@simplewebauthn/browser/dist/bundle/index.umd.min.js"></script>
   <title>Login - Attendance System</title>
   <style>
     :root {
@@ -175,6 +176,21 @@
       </div>
 
       <button type="submit" id="staffLoginBtn" class="btn-submit">Sign In</button>
+    <!-- Sign In ബട്ടണിന് താഴെ ഇത് ചേർക്കുക -->
+<button type="button" id="biometricLoginBtn" class="btn-submit" style="background: #0f172a; margin-top: 10px; display: flex; align-items: center; justify-content: center; gap: 8px;">
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <path d="M2 12C2 6.5 6.5 2 12 2a10 10 0 0 1 8 4"></path>
+    <path d="M5 19.5C5.5 18 6 15 6 12c0-.7.12-1.37.34-2"></path>
+    <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"></path>
+    <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"></path>
+    <path d="M8.65 22c.21-.66.45-1.32.57-2"></path>
+    <path d="M14 13.12c0 2.38 0 6.38-1 8.88"></path>
+    <path d="M2 16h.01"></path>
+    <path d="M21.8 16c.2-2 .131-5.354 0-6"></path>
+    <path d="M9 6.8a6 6 0 0 1 9 5.2c0 .47 0 1.17-.02 2"></path>
+  </svg>
+  Login with Biometric
+</button>
     </form>
 
     <div class="student-link-box">
@@ -258,6 +274,60 @@
       staffBtn.disabled = false;
       staffBtn.innerText = 'Sign In';
     });
+
+    
+
+  const { startAuthentication } = SimpleWebAuthnBrowser;
+  const bioBtn = document.getElementById('biometricLoginBtn');
+
+  bioBtn.addEventListener('click', async () => {
+    const username = document.getElementById('username').value.trim();
+    const errorBox = document.getElementById('errorBox');
+
+    if (!username) {
+      errorBox.innerText = 'ആദ്യം Username ടൈപ്പ് ചെയ്യുക, എന്നിട്ട് Biometric അമർത്തുക.';
+      errorBox.style.display = 'block';
+      return;
+    }
+
+    errorBox.style.display = 'none';
+    bioBtn.disabled = true;
+
+    try {
+      // 1. സെർവറിൽ നിന്ന് ചലഞ്ച് വാങ്ങുന്നു
+      const optRes = await fetch('/biometric/login-options', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username })
+      });
+      const options = await optRes.json();
+
+      if (!optRes.ok) throw new Error(options.error || 'Biometric not found');
+
+      // 2. ഫോണിലെ/ലാപ്ടോപ്പിലെ ഫിംഗർപ്രിന്റ് പോപ്പ്-അപ്പ് തുറക്കുന്നു
+      const authResp = await startAuthentication({ optionsJSON: options });
+
+      // 3. സെർവറിലേക്ക് അയച്ച് വെരിഫൈ ചെയ്യുന്നു
+      const verRes = await fetch('/biometric/login-verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(authResp)
+      });
+      const verData = await verRes.json();
+
+      if (verData.verified) {
+        window.location.replace(verData.redirectUrl || '/dashboard');
+      } else {
+        throw new Error(verData.error || 'Verification failed');
+      }
+    } catch (err) {
+      errorBox.innerText = err.message || 'Biometric login cancelled or failed';
+      errorBox.style.display = 'block';
+    } finally {
+      bioBtn.disabled = false;
+    }
+  });
+
   </script>
  
 </body>

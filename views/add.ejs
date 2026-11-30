@@ -236,7 +236,7 @@
         </div>
       </div>
 
-      <!-- 3. User Management Card (Full Details, Permissions & Edit) -->
+     <!-- 3. User Management Card (Full Details, Permissions & Edit) -->
       <div class="settings-card settings-card1 collapsed" id="cardUser">
         <div class="acc-header" onclick="toggleCardAccordion('cardUser')">
           <div class="acc-title-wrap">
@@ -282,6 +282,8 @@
               <label><input type="checkbox" id="userstudet"> Student Manage</label>
               <label><input type="checkbox" id="userAdmission"> Admission Access</label>
               <label><input type="checkbox" id="userStudio"> Design Studio</label>
+              <!-- പുതിയ Biometric Permission -->
+              <label><input type="checkbox" id="userBiometric" checked> Biometric Access</label>
             </div>
             
             <button type="button" id="btnAddUser" class="btn btn-add" onclick="addUser(this)">Add User</button>
@@ -327,13 +329,18 @@
                       <% if (u.can_studet) { %><span class="mini-pill">Students</span><% } %>
                       <% if (u.can_admission) { %><span class="mini-pill">Admission</span><% } %>
                       <% if (u.can_studio) { %><span class="mini-pill amber">Studio</span><% } %>
-                      <% if (!u.can_attendance && !u.can_update && !u.can_manage && !u.can_attendanceveiw && !u.can_studet && !u.can_admission && !u.can_studio) { %>
+                      <% if (u.can_biometric) { %><span class="mini-pill green">Biometric</span><% } %>
+                      <% if (u.has_biometric) { %><span class="mini-pill" style="background:#f3e8ff; color:#7e22ce; border-color:#d8b4fe;">Bio Saved ✓</span><% } %>
+                      <% if (!u.can_attendance && !u.can_update && !u.can_manage && !u.can_attendanceveiw && !u.can_studet && !u.can_admission && !u.can_studio && !u.can_biometric) { %>
                         <span style="font-size:11px; color:#94a3b8;">No Permissions</span>
                       <% } %>
                     </td>
                     <td>
-                      <div class="tbl-act-group" style="justify-content:center;">
+                      <div class="tbl-act-group" style="justify-content:center; flex-wrap:wrap;">
                         <button type="button" class="btn-xs btn-xs-edit" onclick="openEditUserModal('<%= u.id %>')">Edit</button>
+                        <% if (u.has_biometric) { %>
+                          <button type="button" class="btn-xs" style="background:#fffbeb; color:#b45309; border-color:#fde68a;" onclick="deleteUserBiometric('<%= u.id %>', '<%= u.name || u.username %>')" title="Delete Saved Biometric">Clear Bio</button>
+                        <% } %>
                         <button type="button" class="btn-xs btn-xs-del" onclick="deleteUserById('<%= u.id %>', '<%= u.name || u.username %>')">Delete</button>
                       </div>
                     </td>
@@ -625,8 +632,17 @@
           <label><input type="checkbox" id="editUserStudet"> Student Manage</label>
           <label><input type="checkbox" id="editUserAdm"> Admission Access</label>
           <label><input type="checkbox" id="editUserStudio"> Design Studio</label>
+          <!-- പുതിയ Biometric Permission -->
+          <label><input type="checkbox" id="editUserBiometric"> Biometric Access</label>
         </div>
       </div>
+
+      <!-- Saved Biometric Data ഉണ്ടെങ്കിൽ മാത്രം കാണുന്ന Reset ബട്ടൺ -->
+      <div id="editUserBioResetWrap" style="display:none; margin: 12px 0; padding: 10px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; justify-content: space-between; align-items: center;">
+        <span style="font-size: 12px; color: #92400e; font-weight: 600;">Fingerprint / Face ID Registered ✓</span>
+        <button type="button" id="btnResetUserBioInModal" class="btn-xs btn-xs-del">Delete Biometric</button>
+      </div>
+
       <div class="auth-modal-actions">
         <button type="button" class="btn btn-secondary" onclick="closeModalById('editUserModal')">Cancel</button>
         <button type="button" id="btnSaveUserEdit" class="btn btn-add" onclick="saveUserEdit(this)">Update User</button>
@@ -887,7 +903,7 @@
       });
     }
 
-    async function addUser(btn) {
+ async function addUser(btn) {
       if (btn && btn.disabled) return;
       const name = document.getElementById('userFullName').value.trim();
       const phone = document.getElementById('userPhone').value.trim();
@@ -904,6 +920,7 @@
       const can_studet = document.getElementById('userstudet').checked;
       const can_admission = document.getElementById('userAdmission').checked;
       const can_studio = document.getElementById('userStudio').checked;
+      const can_biometric = document.getElementById('userBiometric').checked;
 
       if (!name || !username || !password) return alert('Full Name, Username, and Password are required!');
       if (role === 'batch_leader' && !allowed_batch) return alert('Please select an assigned batch for Batch Leader!');
@@ -921,7 +938,7 @@
             allowed_batch: role === 'sub_admin' ? 'all' : allowed_batch,
             allowed_subject: role === 'subject_leader' ? allowed_subject : 'all',
             can_attendance, can_admission, can_update,
-            can_manage, can_attendanceveiw, can_studet, can_studio
+            can_manage, can_attendanceveiw, can_studet, can_studio, can_biometric
           })
         });
         const data = await res.json();
@@ -936,7 +953,7 @@
       }
     }
 
-    function openEditUserModal(userId) {
+   function openEditUserModal(userId) {
       const u = USERS_LIST.find(x => String(x.id) === String(userId));
       if (!u) return;
 
@@ -963,6 +980,19 @@
       document.getElementById('editUserStudet').checked = Boolean(u.can_studet);
       document.getElementById('editUserAdm').checked = Boolean(u.can_admission);
       document.getElementById('editUserStudio').checked = Boolean(u.can_studio);
+      document.getElementById('editUserBiometric').checked = Boolean(u.can_biometric);
+
+      // Saved Biometric ഉണ്ടെങ്കിൽ Delete ബട്ടൺ കാണിക്കുന്നു
+      const bioResetWrap = document.getElementById('editUserBioResetWrap');
+      if (u.has_biometric) {
+        bioResetWrap.style.display = 'flex';
+        document.getElementById('btnResetUserBioInModal').onclick = () => {
+          closeModalById('editUserModal');
+          deleteUserBiometric(u.id, u.name || u.username);
+        };
+      } else {
+        bioResetWrap.style.display = 'none';
+      }
 
       document.getElementById('editUserModal').style.display = 'flex';
     }
@@ -1015,7 +1045,8 @@
             can_attendanceveiw: document.getElementById('editUserView').checked,
             can_studet: document.getElementById('editUserStudet').checked,
             can_admission: document.getElementById('editUserAdm').checked,
-            can_studio: document.getElementById('editUserStudio').checked
+            can_studio: document.getElementById('editUserStudio').checked,
+            can_biometric: document.getElementById('editUserBiometric').checked
           })
         });
         const data = await res.json();
@@ -1032,6 +1063,9 @@
 
     function deleteUserById(id, label) {
       openDeleteAuthModal('user', id, label);
+    }
+    function deleteUserBiometric(id, label) {
+      openDeleteAuthModal('biometric', id, `${label}'s Biometric Data`);
     }
 
     // ==========================================
