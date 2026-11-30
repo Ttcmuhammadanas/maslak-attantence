@@ -96,17 +96,21 @@ router.get('/students', requireAuth, checkStudent, async (req, res) => {
 });
 
 // Bulk Assign Batch by Roll Numbers (Updates BOTH students & admissions sheets identically)
+// Bulk Add or Remove a Specific Batch by Roll Numbers (Preserves all other existing batches)
 router.post('/api/students/bulk-assign-batch', requireAuth, checkStudent, async (req, res) => {
   try {
-    const { batch_id, roll_expression, from_roll, to_roll } = req.body;
+    const { batch_id, roll_expression, from_roll, to_roll, action_type } = req.body;
     const targetBatch = String(batch_id || '').trim();
+    const mode = action_type === 'remove' ? 'remove' : 'add'; // 'add' or 'remove'
     const sessionUser = req.session?.user || {};
 
-    if (!targetBatch) return res.status(400).json({ success: false, error: 'Please select a valid batch!' });
+    if (!targetBatch) {
+      return res.status(400).json({ success: false, error: 'Please select a valid batch!' });
+    }
 
     if (sessionUser.allowed_batch && sessionUser.allowed_batch !== 'all') {
       if (targetBatch !== String(sessionUser.allowed_batch).trim()) {
-        return res.status(403).json({ success: false, error: 'Permission Denied: You are not authorized to assign this batch!' });
+        return res.status(403).json({ success: false, error: 'Permission Denied: You are not authorized to modify this batch!' });
       }
     }
 
@@ -121,7 +125,9 @@ router.post('/api/students/bulk-assign-batch', requireAuth, checkStudent, async 
     const batchSheet = await getSheet('batches');
     const bRows = await batchSheet.getRows();
     const validBatch = bRows.find(r => String(r.get('id') || '').trim() === targetBatch);
-    if (!validBatch) return res.status(400).json({ success: false, error: 'Selected batch does not exist!' });
+    if (!validBatch) {
+      return res.status(400).json({ success: false, error: 'Selected batch does not exist!' });
+    }
 
     const stuSheet = await getSheet('students');
     const admSheet = await getSheet('admissions');
@@ -134,6 +140,9 @@ router.post('/api/students/bulk-assign-batch', requireAuth, checkStudent, async 
     });
 
     let updatedCount = 0;
+    let stuModified = false;
+    let admModified = false;
+
     for (const sRow of sRows) {
       const st = String(sRow.get('status') || '').trim().toLowerCase();
       if (st !== 'active') continue;
@@ -141,35 +150,58 @@ router.post('/api/students/bulk-assign-batch', requireAuth, checkStudent, async 
       const rollVal = parseInt(String(sRow.get('roll_no') || '').trim(), 10);
       if (!isNaN(rollVal) && targetRollSet.has(rollVal)) {
         const admNo = String(sRow.get('admission_no') || '').trim();
-        const existingBatches = String(sRow.get('batch_id') || '')
+
+        // നിലവിലുള്ള എല്ലാ ബാച്ചുകളും അതേപടി എടുക്കുന്നു
+        let existingBatches = String(sRow.get('batch_id') || '')
           .split(',')
           .map(b => b.trim())
           .filter(Boolean);
 
-        if (!existingBatches.includes(targetBatch)) {
-          existingBatches.push(targetBatch);
-          const mergedBatchStr = existingBatches.join(', ');
+        let isRowChanged = false;
 
-          sRow.set('batch_id', mergedBatchStr);
-          await sRow.save();
+        if (mode === 'remove') {
+          // തിരഞ്ഞെടുത്ത ബാച്ച് മാത്രം നീക്കം ചെയ്യുന്നു, മറ്റുള്ളവ നിലനിൽക്കും
+          if (existingBatches.includes(targetBatch)) {
+            existingBatches = existingBatches.filter(b => b !== targetBatch);
+            isRowChanged = true;
+          }
+        } else {
+          // പുതിയ ബാച്ച് ഇല്ലെങ്കിൽ മാത്രം കൂടെ ചേർക്കുന്നു
+          if (!existingBatches.includes(targetBatch)) {
+            existingBatches.push(targetBatch);
+            isRowChanged = true;
+          }
+        }
+
+        if (isRowChanged) {
+          const updatedBatchStr = existingBatches.join(', ');
+          sRow.set('batch_id', updatedBatchStr);
+          stuModified = true;
+          updatedCount++;
 
           const matchedAdm = admRowMap[admNo];
           if (matchedAdm) {
-            matchedAdm.set('batch_id', mergedBatchStr);
+            matchedAdm.set('batch_id', updatedBatchStr);
             matchedAdm.set('roll_no', String(rollVal));
-            await matchedAdm.save();
+            admModified = true;
           }
-          updatedCount++;
         }
       }
     }
 
+    // ഒറ്റയടിക്ക് എല്ലാ മാറ്റങ്ങളും സേവ് ചെയ്യുന്നു (Quota Error വരില്ല)
+    const saveTasks = [];
+    if (stuModified) saveTasks.push(stuSheet.saveUpdatedCells());
+    if (admModified) saveTasks.push(admSheet.saveUpdatedCells());
+    if (saveTasks.length > 0) await Promise.all(saveTasks);
+
+    const actionWord = mode === 'remove' ? 'removed from' : 'added to';
     res.json({
       success: true,
-      message: `Batch "${validBatch.get('name')}" assigned successfully to ${updatedCount} student(s) in both Student List & Admissions!`
+      message: `Batch "${validBatch.get('name')}" ${actionWord} ${updatedCount} student(s). Other batches remain unchanged!`
     });
   } catch (err) {
-    res.status(500).json({ success: false, error: 'Failed to assign batch: ' + err.message });
+    res.status(500).json({ success: false, error: 'Failed to update batch: ' + err.message });
   }
 });
 

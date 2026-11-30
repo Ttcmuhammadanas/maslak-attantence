@@ -64,6 +64,34 @@
     .form-group input:focus {
       border-color: var(--primary);
     }
+
+    /* Password Eye Icon Styling */
+    .password-wrapper {
+      position: relative;
+      width: 100%;
+    }
+    .password-wrapper input {
+      padding-right: 42px; /* ഐക്കണിന് നിൽക്കാൻ വലതുവശത്ത് സ്ഥലം */
+    }
+    .toggle-password {
+      position: absolute;
+      right: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      color: #64748b;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4px;
+      z-index: 10;
+    }
+    .toggle-password:hover {
+      color: #0f172a;
+    }
+
     .btn-submit {
       width: 100%;
       background: var(--primary);
@@ -117,9 +145,9 @@
     <h2>Login</h2>
     <p>Sign in to access Attendance System</p>
 
-    <% if (typeof error !== 'undefined' && error) { %>
-      <div class="error-msg"><%= error %></div>
-    <% } %>
+    <div id="errorBox" class="error-msg" style="<%= (typeof error !== 'undefined' && error) ? 'display: block;' : 'display: none;' %>">
+      <%= (typeof error !== 'undefined' && error) ? error : '' %>
+    </div>
 
     <form id="staffLoginForm" action="/login" method="POST">
       <div class="form-group">
@@ -129,33 +157,102 @@
 
       <div class="form-group">
         <label for="password">Password</label>
-        <input type="password" id="password" name="password" placeholder="Enter password" required>
+        <div class="password-wrapper">
+          <input type="password" id="password" name="password" placeholder="Enter password" required>
+          <button type="button" id="togglePassword" class="toggle-password" title="Show/Hide Password">
+            <!-- Show Password Icon (Eye) -->
+            <svg id="eyeIcon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+            <!-- Hide Password Icon (Eye Off) -->
+            <svg id="eyeOffIcon" style="display: none;" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+              <line x1="1" y1="1" x2="23" y2="23"></line>
+            </svg>
+          </button>
+        </div>
       </div>
 
       <button type="submit" id="staffLoginBtn" class="btn-submit">Sign In</button>
     </form>
 
     <div class="student-link-box">
-      Are you a student? <a href="/student-login">Check Your Attendance →</a>
+      Are you a student? <a href="/student-login">LOGING YOUR PORTEL →</a>
     </div>
   </div>
 
   <script>
+    // 1. Password Show / Hide Toggle
+    const togglePassword = document.getElementById('togglePassword');
+    const passwordInput = document.getElementById('password');
+    const eyeIcon = document.getElementById('eyeIcon');
+    const eyeOffIcon = document.getElementById('eyeOffIcon');
+
+    togglePassword.addEventListener('click', function () {
+      const isPassword = passwordInput.getAttribute('type') === 'password';
+      passwordInput.setAttribute('type', isPassword ? 'text' : 'password');
+      
+      eyeIcon.style.display = isPassword ? 'none' : 'block';
+      eyeOffIcon.style.display = isPassword ? 'block' : 'none';
+    });
+
+    // 2. Form Submit without Page Reload
     const staffForm = document.getElementById('staffLoginForm');
     const staffBtn = document.getElementById('staffLoginBtn');
+    const errorBox = document.getElementById('errorBox');
     let isStaffSubmitting = false;
 
-    staffForm.addEventListener('submit', function(e) {
-      if (isStaffSubmitting) {
-        e.preventDefault();
-        return;
-      }
+    staffForm.addEventListener('submit', async function(e) {
+      e.preventDefault();
+
+      if (isStaffSubmitting) return;
       isStaffSubmitting = true;
       staffBtn.disabled = true;
       staffBtn.innerText = 'Signing In...';
+      errorBox.style.display = 'none';
+
+      const formData = new URLSearchParams(new FormData(staffForm));
+
+      try {
+        const response = await fetch('/login', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded'
+          },
+          body: formData
+        });
+
+        if (response.redirected && !response.url.includes('/login')) {
+          window.location.replace(response.url);
+          return;
+        }
+
+        const htmlText = await response.text();
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(htmlText, 'text/html');
+        const serverError = doc.querySelector('.error-msg');
+
+        if (serverError && serverError.textContent.trim() !== '') {
+          errorBox.innerText = serverError.textContent.trim();
+        } else {
+          errorBox.innerText = 'Invalid username or password!';
+        }
+        
+        errorBox.style.display = 'block';
+        isStaffSubmitting = false;
+        staffBtn.disabled = false;
+        staffBtn.innerText = 'Sign In';
+
+      } catch (err) {
+        errorBox.innerText = 'Network error. Please try again.';
+        errorBox.style.display = 'block';
+        isStaffSubmitting = false;
+        staffBtn.disabled = false;
+        staffBtn.innerText = 'Sign In';
+      }
     });
 
-    // Reset button state if user navigates back via browser cache
     window.addEventListener('pageshow', function() {
       isStaffSubmitting = false;
       staffBtn.disabled = false;

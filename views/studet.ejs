@@ -134,12 +134,11 @@
       </div>
     </div>
   </div>
-
-  <!-- Assign Batch by Roll Numbers Modal (Opened from Menu) -->
+<!-- Assign / Remove Batch by Roll Numbers Modal (Opened from Menu) -->
   <div id="bulkBatchModal" class="modal" onclick="if(event.target === this) closeBulkBatchModal()">
     <div class="modal-content" style="max-width: 420px;">
       <div class="modal-header">
-        <h3>Assign Batch by Roll Numbers</h3>
+        <h3>Assign / Remove Batch by Roll</h3>
         <button type="button" class="modal-close" onclick="closeBulkBatchModal()">×</button>
       </div>
       <p style="font-size: 13px; color: #64748b; margin-bottom: 12px;">
@@ -147,7 +146,13 @@
       </p>
 
       <div class="modal-form-body">
-        <label class="field-label">Select Batch to Add:</label>
+        <label class="field-label">Action:</label>
+        <select id="bulkActionType" onchange="updateBulkBtnStyle()">
+          <option value="add" selected>+ Add Batch (Keep Existing)</option>
+          <option value="remove">- Remove / Delete Batch (Keep Others)</option>
+        </select>
+
+        <label class="field-label" style="margin-top: 6px;">Select Batch:</label>
         <select id="bulkTargetBatch">
           <option value="" disabled selected>-- Select Batch --</option>
           <% batches.forEach(b => { %>
@@ -170,6 +175,9 @@
     </div>
   </div>
 
+
+
+  
   <!-- Column Selection Modal for Export (CSV / PDF) -->
   <div id="exportColModal" class="modal" onclick="if(event.target === this) closeExportModal()">
     <div class="modal-content" style="max-width: 420px;">
@@ -319,10 +327,24 @@
       });
     }
 
-    // Assign Batch by Roll Numbers Modal Controls
+ // Assign / Remove Batch by Roll Numbers Modal Controls
+    function updateBulkBtnStyle() {
+      const actionType = document.getElementById('bulkActionType').value;
+      const btn = document.getElementById('bulkAssignBtn');
+      if (actionType === 'remove') {
+        btn.className = 'btn btn-danger';
+        btn.innerText = 'Remove Batch';
+      } else {
+        btn.className = 'btn btn-primary';
+        btn.innerText = 'Assign Batch';
+      }
+    }
+
     function openBulkBatchModal() {
+      document.getElementById('bulkActionType').value = 'add';
       document.getElementById('bulkTargetBatch').value = '';
       document.getElementById('bulkRollExpression').value = '';
+      updateBulkBtnStyle();
       document.getElementById('bulkBatchModal').style.display = 'flex';
       setTimeout(() => document.getElementById('bulkRollExpression').focus(), 100);
     }
@@ -376,6 +398,7 @@
     }
 
     async function executeBulkBatchAssign() {
+      const action_type = document.getElementById('bulkActionType').value;
       const batch_id = document.getElementById('bulkTargetBatch').value;
       const roll_expression = document.getElementById('bulkRollExpression').value.trim();
       const btn = document.getElementById('bulkAssignBtn');
@@ -391,28 +414,32 @@
         return alert(parsed.error);
       }
 
+      if (action_type === 'remove') {
+        if (!confirm('Are you sure you want to remove this batch from the entered roll numbers?')) return;
+      }
+
       btn.disabled = true;
-      btn.innerText = 'Assigning...';
+      btn.innerText = action_type === 'remove' ? 'Removing...' : 'Assigning...';
 
       try {
         const res = await fetch('/api/students/bulk-assign-batch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ batch_id, roll_expression })
+          body: JSON.stringify({ batch_id, action_type, roll_expression })
         });
         const data = await res.json();
         if (data.success) {
           alert(data.message);
           location.reload();
         } else {
-          alert('Error: ' + (data.error || 'Failed to assign batch!'));
+          alert('Error: ' + (data.error || 'Failed to update batch!'));
           btn.disabled = false;
-          btn.innerText = 'Assign Batch';
+          updateBulkBtnStyle();
         }
       } catch (err) {
-        alert('Server error while assigning batch!');
+        alert('Server error while updating batch!');
         btn.disabled = false;
-        btn.innerText = 'Assign Batch';
+        updateBulkBtnStyle();
       }
     }
 

@@ -14,8 +14,58 @@
     label { display: block; font-size: 13px; font-weight: 600; color: #475569; margin-bottom: 6px; }
     input { width: 100%; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 14px; outline: none; }
     input:focus { border-color: #2563eb; }
-    button { width: 100%; padding: 12px; background: #2563eb; color: #fff; border: none; border-radius: 8px; font-size: 15px; font-weight: 600; cursor: pointer; margin-top: 8px; }
-    button:hover { background: #1d4ed8; }
+
+    /* Password Eye Icon Styling */
+    .password-wrapper {
+      position: relative;
+      width: 100%;
+    }
+    .password-wrapper input {
+      padding-right: 42px;
+    }
+    .toggle-password {
+      position: absolute;
+      right: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      color: #64748b;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4px;
+      width: auto;
+      margin: 0;
+      z-index: 10;
+    }
+    .toggle-password:hover {
+      color: #0f172a;
+    }
+
+    /* Submit Button Styling */
+    .btn-submit {
+      width: 100%;
+      padding: 12px;
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 8px;
+      transition: background 0.2s, opacity 0.2s;
+    }
+    .btn-submit:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
+    .btn-submit:disabled {
+      opacity: 0.7;
+      cursor: not-allowed;
+    }
+
     .error-msg { background: #fee2e2; color: #b91c1c; padding: 10px; border-radius: 6px; font-size: 13px; margin-bottom: 16px; text-align: center; }
     .back-link { margin-top: 18px; padding-top: 14px; border-top: 1px solid #e2e8f0; text-align: center; font-size: 13px; }
     .back-link a { color: #64748b; text-decoration: none; font-weight: 600; }
@@ -27,25 +77,121 @@
     <h2>Student Portal</h2>
     <p class="sub">Sign in with your Admission Number to view attendance</p>
 
-    <% if (typeof error !== 'undefined' && error) { %>
-      <div class="error-msg"><%= error %></div>
-    <% } %>
+    <div id="errorBox" class="error-msg" style="<%= (typeof error !== 'undefined' && error) ? 'display: block;' : 'display: none;' %>">
+      <%= (typeof error !== 'undefined' && error) ? error : '' %>
+    </div>
 
-    <form action="/student-login" method="POST">
+    <form id="studentLoginForm" action="/student-login" method="POST">
       <div class="form-group">
         <label for="admission_no">Admission Number</label>
         <input type="text" id="admission_no" name="admission_no" placeholder="Enter Admission Number (e.g., ADM1001)" required autofocus>
       </div>
+      
       <div class="form-group">
         <label for="password">Password</label>
-        <input type="password" id="password" name="password" placeholder="Enter Password" required>
+        <div class="password-wrapper">
+          <input type="password" id="password" name="password" placeholder="Enter Password" required>
+          <button type="button" id="togglePassword" class="toggle-password" title="Show/Hide Password">
+            <!-- Show Password Icon (Eye) -->
+            <svg id="eyeIcon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+            <!-- Hide Password Icon (Eye Off) -->
+            <svg id="eyeOffIcon" style="display: none;" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+              <line x1="1" y1="1" x2="23" y2="23"></line>
+            </svg>
+          </button>
+        </div>
       </div>
-      <button type="submit">View My Attendance</button>
+
+      <button type="submit" id="studentLoginBtn" class="btn-submit">View My Attendance</button>
     </form>
 
     <div class="back-link">
       <a href="/login">← Back to Staff Login</a>
     </div>
   </div>
+
+  <script>
+    // 1. Password Show / Hide Toggle
+    const togglePassword = document.getElementById('togglePassword');
+    const passwordInput = document.getElementById('password');
+    const eyeIcon = document.getElementById('eyeIcon');
+    const eyeOffIcon = document.getElementById('eyeOffIcon');
+
+    togglePassword.addEventListener('click', function () {
+      const isPassword = passwordInput.getAttribute('type') === 'password';
+      passwordInput.setAttribute('type', isPassword ? 'text' : 'password');
+      
+      eyeIcon.style.display = isPassword ? 'none' : 'block';
+      eyeOffIcon.style.display = isPassword ? 'block' : 'none';
+    });
+
+    // 2. Form Submit without Page Reload
+    const studentForm = document.getElementById('studentLoginForm');
+    const studentBtn = document.getElementById('studentLoginBtn');
+    const errorBox = document.getElementById('errorBox');
+    let isStudentSubmitting = false;
+
+    studentForm.addEventListener('submit', async function(e) {
+      e.preventDefault();
+
+      if (isStudentSubmitting) return;
+      isStudentSubmitting = true;
+      studentBtn.disabled = true;
+      studentBtn.innerText = 'Signing In...';
+      errorBox.style.display = 'none';
+
+      const formData = new URLSearchParams(new FormData(studentForm));
+
+      try {
+        const response = await fetch('/student-login', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded'
+          },
+          body: formData
+        });
+
+        // ലോഗിൻ വിജയിച്ച് മറ്റൊരു പേജിലേക്ക് റീഡയറക്ട് ആയെങ്കിൽ
+        if (response.redirected && !response.url.includes('/student-login')) {
+          window.location.replace(response.url);
+          return;
+        }
+
+        // പാസ്‌വേഡോ അഡ്മിഷൻ നമ്പറോ തെറ്റിയാൽ
+        const htmlText = await response.text();
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(htmlText, 'text/html');
+        const serverError = doc.querySelector('.error-msg');
+
+        if (serverError && serverError.textContent.trim() !== '') {
+          errorBox.innerText = serverError.textContent.trim();
+        } else {
+          errorBox.innerText = 'Invalid Admission Number or Password!';
+        }
+        
+        errorBox.style.display = 'block';
+        isStudentSubmitting = false;
+        studentBtn.disabled = false;
+        studentBtn.innerText = 'View My Attendance';
+
+      } catch (err) {
+        errorBox.innerText = 'Network error. Please try again.';
+        errorBox.style.display = 'block';
+        isStudentSubmitting = false;
+        studentBtn.disabled = false;
+        studentBtn.innerText = 'View My Attendance';
+      }
+    });
+
+    window.addEventListener('pageshow', function() {
+      isStudentSubmitting = false;
+      studentBtn.disabled = false;
+      studentBtn.innerText = 'View My Attendance';
+    });
+  </script>
 </body>
 </html>
