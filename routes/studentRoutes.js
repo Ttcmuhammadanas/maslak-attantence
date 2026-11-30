@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { getSheet, syncAndReorderRolls } = require('../config/sheets');
+const { pool, syncAndReorderRolls } = require('../config/db');
 const { requireAuth, checkStudent, hashPassword } = require('../middleware/auth');
 
 function parseRollExpressionServer(expr) {
@@ -34,53 +34,34 @@ function parseRollExpressionServer(expr) {
 
 router.get('/students', requireAuth, checkStudent, async (req, res) => {
   try {
-    const studentSheet = await getSheet('students');
-    const admSheet = await getSheet('admissions');
-    const batchSheet = await getSheet('batches');
-
-    const [sRows, aRows, bRows] = await Promise.all([
-      studentSheet.getRows(),
-      admSheet.getRows(),
-      batchSheet.getRows()
+    const [[sRows], [aRows], [bRows]] = await Promise.all([
+      pool.query('SELECT * FROM students WHERE LOWER(TRIM(status)) = "active" AND TRIM(full_name) != ""'),
+      pool.query('SELECT admission_no FROM admissions WHERE LOWER(TRIM(status)) = "active"'),
+      pool.query('SELECT * FROM batches')
     ]);
 
-    const activeAdmissionSet = new Set(
-      aRows
-        .filter(r => (r.get('status') || '').trim().toLowerCase() === 'active')
-        .map(r => String(r.get('admission_no') || '').trim())
-    );
-
+    const activeAdmissionSet = new Set(aRows.map(r => String(r.admission_no || '').trim()));
     const batchMap = {};
     const batches = bRows.map(r => {
-      batchMap[r.get('id')] = r.get('name');
-      return { id: r.get('id'), name: r.get('name') };
+      batchMap[r.id] = r.name;
+      return { id: r.id, name: r.name };
     }).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
 
     const students = sRows
-      .filter(r => {
-        const admNo = String(r.get('admission_no') || '').trim();
-        const isStuActive = (r.get('status') || '').trim().toLowerCase() === 'active';
-        const isAdmActive = activeAdmissionSet.has(admNo);
-        const hasName = (r.get('full_name') || '').trim() !== '';
-
-        return isStuActive && isAdmActive && hasName;
-      })
+      .filter(r => activeAdmissionSet.has(String(r.admission_no || '').trim()))
       .map(r => {
-        const rawBatchIds = String(r.get('batch_id') || '').split(',').map(id => id.trim()).filter(Boolean);
+        const rawBatchIds = String(r.batch_id || '').split(',').map(id => id.trim()).filter(Boolean);
         const batchNamesList = rawBatchIds.map(id => batchMap[id]).filter(Boolean);
-        const mainBatchName = batchNamesList[0] || 'N/A';
-        const admNo = String(r.get('admission_no') || '').trim();
-
         return {
-          admission_no: admNo,
-          roll_no: r.get('roll_no') || '',
-          full_name: r.get('full_name'),
-          dob: r.get('dob') || r.get('age') || '',
-          phone: r.get('phone') || '',
-          batch_id: r.get('batch_id') || '',
-          main_batch_name: mainBatchName,
+          admission_no: String(r.admission_no || '').trim(),
+          roll_no: r.roll_no || '',
+          full_name: r.full_name,
+          dob: r.dob || '',
+          phone: r.phone || '',
+          batch_id: r.batch_id || '',
+          main_batch_name: batchNamesList[0] || 'N/A',
           batch_name: batchNamesList.join(', ') || 'N/A',
-          status: r.get('status')
+          status: r.status
         };
       })
       .sort((a, b) => {
@@ -95,18 +76,14 @@ router.get('/students', requireAuth, checkStudent, async (req, res) => {
   }
 });
 
-// Bulk Assign Batch by Roll Numbers (Updates BOTH students & admissions sheets identically)
-// Bulk Add or Remove a Specific Batch by Roll Numbers (Preserves all other existing batches)
 router.post('/api/students/bulk-assign-batch', requireAuth, checkStudent, async (req, res) => {
   try {
     const { batch_id, roll_expression, from_roll, to_roll, action_type } = req.body;
     const targetBatch = String(batch_id || '').trim();
-    const mode = action_type === 'remove' ? 'remove' : 'add'; // 'add' or 'remove'
+    const mode = action_type === 'remove' ? 'remove' : 'add';
     const sessionUser = req.session?.user || {};
 
-    if (!targetBatch) {
-      return res.status(400).json({ success: false, error: 'Please select a valid batch!' });
-    }
+    if (!targetBatch) return res.status(400).json({ success: false, error: 'Please select a valid batch!' });
 
     if (sessionUser.allowed_batch && sessionUser.allowed_batch !== 'all') {
       if (targetBatch !== String(sessionUser.allowed_batch).trim()) {
@@ -114,91 +91,49 @@ router.post('/api/students/bulk-assign-batch', requireAuth, checkStudent, async 
       }
     }
 
-    const rawExpr = roll_expression !== undefined
-      ? roll_expression
-      : (from_roll && to_roll ? `${from_roll}-${to_roll}` : '');
-
+    const rawExpr = roll_expression !== undefined ? roll_expression : (from_roll && to_roll ? `${from_roll}-${to_roll}` : '');
     const parsed = parseRollExpressionServer(rawExpr);
     if (parsed.error) return res.status(400).json({ success: false, error: parsed.error });
     const targetRollSet = parsed.rollSet;
 
-    const batchSheet = await getSheet('batches');
-    const bRows = await batchSheet.getRows();
-    const validBatch = bRows.find(r => String(r.get('id') || '').trim() === targetBatch);
-    if (!validBatch) {
-      return res.status(400).json({ success: false, error: 'Selected batch does not exist!' });
-    }
+    const [bRows] = await pool.query('SELECT * FROM batches WHERE id = ?', [targetBatch]);
+    if (bRows.length === 0) return res.status(400).json({ success: false, error: 'Selected batch does not exist!' });
 
-    const stuSheet = await getSheet('students');
-    const admSheet = await getSheet('admissions');
-    const [sRows, aRows] = await Promise.all([stuSheet.getRows(), admSheet.getRows()]);
-
-    const admRowMap = {};
-    aRows.forEach(r => {
-      const adm = String(r.get('admission_no') || '').trim();
-      if (adm) admRowMap[adm] = r;
-    });
-
+    const [sRows] = await pool.query('SELECT admission_no, roll_no, batch_id FROM students WHERE LOWER(TRIM(status)) = "active"');
     let updatedCount = 0;
-    let stuModified = false;
-    let admModified = false;
 
-    for (const sRow of sRows) {
-      const st = String(sRow.get('status') || '').trim().toLowerCase();
-      if (st !== 'active') continue;
-
-      const rollVal = parseInt(String(sRow.get('roll_no') || '').trim(), 10);
+    for (const stu of sRows) {
+      const rollVal = parseInt(String(stu.roll_no || '').trim(), 10);
       if (!isNaN(rollVal) && targetRollSet.has(rollVal)) {
-        const admNo = String(sRow.get('admission_no') || '').trim();
-
-        // നിലവിലുള്ള എല്ലാ ബാച്ചുകളും അതേപടി എടുക്കുന്നു
-        let existingBatches = String(sRow.get('batch_id') || '')
-          .split(',')
-          .map(b => b.trim())
-          .filter(Boolean);
-
-        let isRowChanged = false;
+        const admNo = String(stu.admission_no || '').trim();
+        let existingBatches = String(stu.batch_id || '').split(',').map(b => b.trim()).filter(Boolean);
+        let isChanged = false;
 
         if (mode === 'remove') {
-          // തിരഞ്ഞെടുത്ത ബാച്ച് മാത്രം നീക്കം ചെയ്യുന്നു, മറ്റുള്ളവ നിലനിൽക്കും
           if (existingBatches.includes(targetBatch)) {
             existingBatches = existingBatches.filter(b => b !== targetBatch);
-            isRowChanged = true;
+            isChanged = true;
           }
         } else {
-          // പുതിയ ബാച്ച് ഇല്ലെങ്കിൽ മാത്രം കൂടെ ചേർക്കുന്നു
           if (!existingBatches.includes(targetBatch)) {
             existingBatches.push(targetBatch);
-            isRowChanged = true;
+            isChanged = true;
           }
         }
 
-        if (isRowChanged) {
+        if (isChanged) {
           const updatedBatchStr = existingBatches.join(', ');
-          sRow.set('batch_id', updatedBatchStr);
-          stuModified = true;
+          await pool.query('UPDATE students SET batch_id = ? WHERE admission_no = ?', [updatedBatchStr, admNo]);
+          await pool.query('UPDATE admissions SET batch_id = ?, roll_no = ? WHERE admission_no = ?', [updatedBatchStr, String(rollVal), admNo]);
           updatedCount++;
-
-          const matchedAdm = admRowMap[admNo];
-          if (matchedAdm) {
-            matchedAdm.set('batch_id', updatedBatchStr);
-            matchedAdm.set('roll_no', String(rollVal));
-            admModified = true;
-          }
         }
       }
     }
 
-    // ഒറ്റയടിക്ക് എല്ലാ മാറ്റങ്ങളും സേവ് ചെയ്യുന്നു (Quota Error വരില്ല)
-    const saveTasks = [];
-    if (stuModified) saveTasks.push(stuSheet.saveUpdatedCells());
-    if (admModified) saveTasks.push(admSheet.saveUpdatedCells());
-    if (saveTasks.length > 0) await Promise.all(saveTasks);
-
     const actionWord = mode === 'remove' ? 'removed from' : 'added to';
     res.json({
       success: true,
-      message: `Batch "${validBatch.get('name')}" ${actionWord} ${updatedCount} student(s). Other batches remain unchanged!`
+      message: `Batch "${bRows[0].name}" ${actionWord} ${updatedCount} student(s). Other batches remain unchanged!`
     });
   } catch (err) {
     res.status(500).json({ success: false, error: 'Failed to update batch: ' + err.message });
@@ -211,34 +146,17 @@ router.put('/api/students/:admNo/password', requireAuth, checkStudent, async (re
     const { password } = req.body;
     if (!password) return res.status(400).json({ success: false, error: 'Password is required!' });
 
-    const stuSheet = await getSheet('students');
-    const admSheet = await getSheet('admissions');
-    await stuSheet.loadHeaderRow();
-    if (!stuSheet.headerValues.includes('password')) {
-      return res.status(400).json({ success: false, error: 'Column "password" is missing in the "students" sheet!' });
-    }
-
-    const [sRows, aRows] = await Promise.all([stuSheet.getRows(), admSheet.getRows()]);
-    const stuRow = sRows.find(r => String(r.get('admission_no')).trim() === targetAdmNo);
-    if (!stuRow) return res.status(404).json({ success: false, error: 'Student not found!' });
-
     const hashedPassword = await hashPassword(password);
-    stuRow.set('password', hashedPassword);
-    await stuRow.save();
+    const [result] = await pool.query('UPDATE students SET password = ? WHERE admission_no = ?', [hashedPassword, targetAdmNo]);
+    if (result.affectedRows === 0) return res.status(404).json({ success: false, error: 'Student not found!' });
 
-    const admRow = aRows.find(r => String(r.get('admission_no')).trim() === targetAdmNo);
-    if (admRow) {
-      admRow.set('password', hashedPassword);
-      await admRow.save();
-    }
-
+    await pool.query('UPDATE admissions SET password = ? WHERE admission_no = ?', [hashedPassword, targetAdmNo]);
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// Update Roll & Batch from Active Student List (Syncs to BOTH students & admissions sheets)
 router.put('/api/students/:admNo', requireAuth, checkStudent, async (req, res) => {
   try {
     const targetAdmNo = String(req.params.admNo).trim();
@@ -251,35 +169,15 @@ router.put('/api/students/:admNo', requireAuth, checkStudent, async (req, res) =
       cleanBatchId = String(batch_id).split(',').map(id => id.trim()).filter(Boolean).join(', ');
     }
 
-    if (!cleanBatchId) {
-      return res.status(400).json({ success: false, error: 'At least one batch is required!' });
-    }
-
-    const stuSheet = await getSheet('students');
-    const admSheet = await getSheet('admissions');
-    const [sRows, aRows] = await Promise.all([stuSheet.getRows(), admSheet.getRows()]);
+    if (!cleanBatchId) return res.status(400).json({ success: false, error: 'At least one batch is required!' });
 
     const cleanRoll = roll_no !== undefined ? String(roll_no).trim() : '';
 
-    // 1. Update in students sheet
-    const row = sRows.find(r => String(r.get('admission_no')).trim() === targetAdmNo);
-    if (row) {
-      row.set('roll_no', cleanRoll);
-      row.set('batch_id', cleanBatchId);
-      await row.save();
-    }
+    await pool.query('UPDATE students SET roll_no = ?, batch_id = ? WHERE admission_no = ?', [cleanRoll, cleanBatchId, targetAdmNo]);
+    await pool.query('UPDATE admissions SET roll_no = ?, batch_id = ? WHERE admission_no = ?', [cleanRoll, cleanBatchId, targetAdmNo]);
 
-    // 2. Sync identical roll_no & batch_id to admissions sheet
-    const admRow = aRows.find(r => String(r.get('admission_no')).trim() === targetAdmNo);
-    if (admRow) {
-      admRow.set('roll_no', cleanRoll);
-      admRow.set('batch_id', cleanBatchId);
-      await admRow.save();
-    }
-
-    // 3. Reorder roll numbers across both sheets if roll_no is provided
     if (cleanRoll) {
-      await syncAndReorderRolls(targetAdmNo, cleanRoll, stuSheet, admSheet, sRows, aRows);
+      await syncAndReorderRolls(targetAdmNo, cleanRoll);
     }
 
     res.json({ success: true });
@@ -291,20 +189,10 @@ router.put('/api/students/:admNo', requireAuth, checkStudent, async (req, res) =
 router.delete('/api/students/:admNo', requireAuth, checkStudent, async (req, res) => {
   try {
     const targetAdmNo = String(req.params.admNo).trim();
-    const stuSheet = await getSheet('students');
-    const admSheet = await getSheet('admissions');
-    const [sRows, aRows] = await Promise.all([stuSheet.getRows(), admSheet.getRows()]);
+    const [result] = await pool.query('DELETE FROM students WHERE admission_no = ?', [targetAdmNo]);
+    if (result.affectedRows === 0) return res.status(404).json({ success: false, error: 'Student not found!' });
 
-    const row = sRows.find(r => String(r.get('admission_no')).trim() === targetAdmNo);
-    if (!row) return res.status(404).json({ success: false, error: 'Student not found!' });
-    await row.delete();
-
-    const admRow = aRows.find(r => String(r.get('admission_no')).trim() === targetAdmNo);
-    if (admRow) {
-      admRow.set('status', 'pending');
-      await admRow.save();
-    }
-
+    await pool.query('UPDATE admissions SET status = "pending" WHERE admission_no = ?', [targetAdmNo]);
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });

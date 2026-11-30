@@ -1,34 +1,28 @@
 const express = require('express');
 const router = express.Router();
-const { getSheet } = require('../config/sheets');
-const { requireAuth, checkAttendance, checkAttendanceView, checkAdmission } = require('../middleware/auth');
+const { pool } = require('../config/db');
+const { requireAuth, checkAttendance, checkAttendanceView } = require('../middleware/auth');
 
-// Helper: യൂസർനെയിമും ശരിയായ പേരും മാപ്പ് ചെയ്യാൻ
 async function getUserMap() {
-  const userSheet = (await getSheet('users')) || (await getSheet('user'));
+  const [uRows] = await pool.query('SELECT username, name FROM users');
   const userMap = {};
-  if (userSheet) {
-    const uRows = await userSheet.getRows();
-    uRows.forEach(r => {
-      const uname = String(r.get('username') || '').trim().toLowerCase();
-      const fullName = String(r.get('name') || r.get('full_name') || '').trim();
-      if (uname && fullName) {
-        userMap[uname] = fullName;
-      }
-    });
-  }
+  uRows.forEach(r => {
+    const uname = String(r.username || '').trim().toLowerCase();
+    const fullName = String(r.name || '').trim();
+    if (uname && fullName) userMap[uname] = fullName;
+  });
   return userMap;
 }
 
 router.get('/attendance', requireAuth, checkAttendance, async (req, res) => {
   try {
-    const batchSheet = await getSheet('batches');
-    const subjectSheet = await getSheet('subjects');
+    const [[bRows], [sRows]] = await Promise.all([
+      pool.query('SELECT * FROM batches'),
+      pool.query('SELECT * FROM subjects')
+    ]);
 
-    const [bRows, sRows] = await Promise.all([batchSheet.getRows(), subjectSheet.getRows()]);
-
-    let batches = bRows.map(r => ({ id: r.get('id'), name: r.get('name') })).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-    let subjects = sRows.map(r => ({ id: r.get('id'), name: r.get('name'), batch_id: r.get('batch_id') })).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    let batches = bRows.map(r => ({ id: r.id, name: r.name })).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    let subjects = sRows.map(r => ({ id: r.id, name: r.name, batch_id: r.batch_id })).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
 
     const currentUser = req.session?.user || {};
     if (currentUser.allowed_batch && currentUser.allowed_batch !== 'all') {
@@ -49,41 +43,30 @@ router.get('/api/attendance-data', requireAuth, checkAttendance, async (req, res
   if (!batch_id || !subject_id || !date) return res.status(400).json({ success: false, error: 'Missing required parameters!' });
 
   try {
-    const studentSheet = await getSheet('students');
-    const batchSheet = await getSheet('batches');
-    const attSheet = await getSheet('attendance');
-
-    const [sRows, bRows, attRows, userMap] = await Promise.all([
-      studentSheet.getRows(),
-      batchSheet.getRows(),
-      attSheet.getRows(),
+    const [[sRows], [bRows], [attRows], userMap] = await Promise.all([
+      pool.query('SELECT * FROM students WHERE LOWER(TRIM(status)) = "active" AND TRIM(full_name) != ""'),
+      pool.query('SELECT * FROM batches'),
+      pool.query('SELECT * FROM attendance WHERE date = ?', [String(date).trim()]),
       getUserMap()
     ]);
 
     const batchMap = {};
-    bRows.forEach(r => { batchMap[r.get('id')] = r.get('name'); });
+    bRows.forEach(r => { batchMap[r.id] = r.name; });
 
-    let students = sRows
-      .filter(r => (r.get('status') || '').trim().toLowerCase() === 'active' && (r.get('full_name') || '').trim() !== '')
-      .map(r => {
-        const admNo = String(r.get('admission_no') || '').trim();
-        const rawBatchIds = String(r.get('batch_id') || '').split(',').map(id => id.trim()).filter(Boolean);
-        const mainBatchId = rawBatchIds[0];
-
-        return {
-          admission_no: admNo,
-          roll_no: r.get('roll_no') || admNo,
-          full_name: r.get('full_name'),
-          batch_id: r.get('batch_id'),
-          batch_name: batchMap[mainBatchId] || 'N/A'
-        };
-      });
+    let students = sRows.map(r => {
+      const admNo = String(r.admission_no || '').trim();
+      const rawBatchIds = String(r.batch_id || '').split(',').map(id => id.trim()).filter(Boolean);
+      return {
+        admission_no: admNo,
+        roll_no: r.roll_no || admNo,
+        full_name: r.full_name,
+        batch_id: r.batch_id,
+        batch_name: batchMap[rawBatchIds[0]] || 'N/A'
+      };
+    });
 
     if (batch_id !== 'all') {
-      students = students.filter(s => {
-        const studentBatches = String(s.batch_id || '').split(',').map(id => id.trim());
-        return studentBatches.includes(String(batch_id).trim());
-      });
+      students = students.filter(s => String(s.batch_id || '').split(',').map(id => id.trim()).includes(String(batch_id).trim()));
     }
 
     students.sort((a, b) => {
@@ -96,15 +79,14 @@ router.get('/api/attendance-data', requireAuth, checkAttendance, async (req, res
     let savedBy = '';
 
     attRows.forEach(r => {
-      const matchDate = String(r.get('date') || '').trim() === String(date).trim();
-      const matchBatch = batch_id === 'all' || String(r.get('batch_id') || '').trim() === String(batch_id).trim();
-      const matchSub = subject_id === 'all' || String(r.get('subject_id') || '').trim() === String(subject_id).trim();
+      const matchBatch = batch_id === 'all' || String(r.batch_id || '').trim() === String(batch_id).trim();
+      const matchSub = subject_id === 'all' || String(r.subject_id || '').trim() === String(subject_id).trim();
 
-      if (matchDate && matchBatch && matchSub) {
-        const admKey = String(r.get('admission_no') || r.get('student_id') || '').trim();
-        statusMap[admKey] = r.get('status');
-        if (r.get('user')) {
-          const rawUser = String(r.get('user')).trim();
+      if (matchBatch && matchSub) {
+        const admKey = String(r.student_id || '').trim();
+        statusMap[admKey] = r.status;
+        if (r.user) {
+          const rawUser = String(r.user).trim();
           savedBy = userMap[rawUser.toLowerCase()] || rawUser;
         }
       }
@@ -139,24 +121,25 @@ router.post('/api/save-attendance', requireAuth, checkAttendance, async (req, re
   }
 
   try {
-    const attSheet = await getSheet('attendance');
-    await attSheet.loadHeaderRow();
-    const useAdmHeader = attSheet.headerValues.includes('admission_no');
-    const existingRows = await attSheet.getRows();
+    const cleanDate = String(date).trim();
+    const cleanSubId = String(subject_id).trim();
+
+    const [existingRows] = await pool.query(
+      'SELECT * FROM attendance WHERE date = ? AND subject_id = ?',
+      [cleanDate, cleanSubId]
+    );
 
     const rowMap = new Map();
     existingRows.forEach(row => {
-      const admNo = String(row.get('admission_no') || row.get('student_id') || '').trim();
-      const rDate = String(row.get('date') || '').trim();
-      const subId = String(row.get('subject_id') || '').trim();
-      const bId = String(row.get('batch_id') || '').trim();
-      if (admNo && rDate && subId) rowMap.set(`${admNo}_${rDate}_${subId}_${bId}`, row);
+      const admNo = String(row.student_id || '').trim();
+      const bId = String(row.batch_id || '').trim();
+      if (admNo) rowMap.set(`${admNo}_${bId}`, row);
     });
 
     const alreadyMarked = records.some(r => {
       const admVal = String(r.admission_no || r.student_id || '').trim();
-      const searchKey = `${admVal}_${String(date).trim()}_${String(subject_id).trim()}_${String(r.batch_id || '').trim()}`;
-      return rowMap.has(searchKey);
+      const bVal = String(r.batch_id || '').trim();
+      return rowMap.has(`${admVal}_${bVal}`);
     });
 
     if (alreadyMarked && sessionUser.can_update != 1) {
@@ -166,56 +149,41 @@ router.post('/api/save-attendance', requireAuth, checkAttendance, async (req, re
       });
     }
 
-    const rowsToAdd = [];
-    const rowsToUpdate = [];
-    const cleanDate = String(date).trim();
-    const cleanSubId = String(subject_id).trim();
+    let newCount = 0;
+    let updCount = 0;
     const timestamp = Date.now();
+    const toInsert = [];
 
-    records.forEach((r, index) => {
+    for (let i = 0; i < records.length; i++) {
+      const r = records[i];
       const cleanStudentAdm = String(r.admission_no || r.student_id || '').trim();
       const cleanBatchId = String(r.batch_id || '').trim();
-      const searchKey = `${cleanStudentAdm}_${cleanDate}_${cleanSubId}_${cleanBatchId}`;
-      const matchedRow = rowMap.get(searchKey);
+      const matched = rowMap.get(`${cleanStudentAdm}_${cleanBatchId}`);
 
-      if (matchedRow) {
-        const currentStatus = String(matchedRow.get('status') || '').trim();
-        const currentBatch = String(matchedRow.get('batch_id') || '').trim();
-
-        if (currentStatus !== r.status || currentBatch !== cleanBatchId) {
-          matchedRow.set('status', r.status);
-          matchedRow.set('batch_id', cleanBatchId);
-          matchedRow.set('user', loggedInUser);
-          rowsToUpdate.push(matchedRow);
+      if (matched) {
+        if (String(matched.status).trim() !== r.status) {
+          await pool.query(
+            'UPDATE attendance SET status = ?, user = ? WHERE id = ?',
+            [r.status, loggedInUser, matched.id]
+          );
+          updCount++;
         }
       } else {
-        const newRowObj = {
-          id: `${timestamp}_${index}`,
-          batch_id: cleanBatchId,
-          subject_id: cleanSubId,
-          date: cleanDate,
-          user: loggedInUser,
-          status: r.status
-        };
-        if (useAdmHeader) newRowObj.admission_no = cleanStudentAdm;
-        else newRowObj.student_id = cleanStudentAdm;
-
-        rowsToAdd.push(newRowObj);
+        toInsert.push([`${timestamp}_${i}`, cleanStudentAdm, cleanBatchId, cleanSubId, cleanDate, r.status, loggedInUser]);
+        newCount++;
       }
-    });
+    }
 
-    if (rowsToAdd.length > 0) await attSheet.addRows(rowsToAdd);
-    if (rowsToUpdate.length > 0) {
-      const chunkSize = 10;
-      for (let i = 0; i < rowsToUpdate.length; i += chunkSize) {
-        const chunk = rowsToUpdate.slice(i, i + chunkSize);
-        await Promise.all(chunk.map(row => row.save()));
-      }
+    if (toInsert.length > 0) {
+      await pool.query(
+        'INSERT INTO attendance (id, student_id, batch_id, subject_id, date, status, user) VALUES ?',
+        [toInsert]
+      );
     }
 
     return res.json({
       success: true,
-      message: `Attendance saved successfully! (New: ${rowsToAdd.length}, Updated: ${rowsToUpdate.length})`
+      message: `Attendance saved successfully! (New: ${newCount}, Updated: ${updCount})`
     });
   } catch (err) {
     res.status(500).json({ success: false, error: 'Failed to save attendance: ' + err.message });
@@ -224,41 +192,28 @@ router.post('/api/save-attendance', requireAuth, checkAttendance, async (req, re
 
 router.get('/monthly-report', requireAuth, checkAttendanceView, async (req, res) => {
   try {
-    const [batchSheet, subjectSheet, studentSheet, admSheet, attSheet] = await Promise.all([
-      getSheet('batches'),
-      getSheet('subjects'),
-      getSheet('students'),
-      getSheet('admissions'),
-      getSheet('attendance')
-    ]);
-
-    const [bRows, sRows, stRows, admRows, attRows] = await Promise.all([
-      batchSheet.getRows(),
-      subjectSheet.getRows(),
-      studentSheet ? studentSheet.getRows() : [],
-      admSheet ? admSheet.getRows() : [],
-      attSheet ? attSheet.getRows() : []
+    const [[bRows], [sRows], [stRows], [admRows], [attRows]] = await Promise.all([
+      pool.query('SELECT * FROM batches'),
+      pool.query('SELECT * FROM subjects'),
+      pool.query('SELECT admission_no, batch_id FROM students'),
+      pool.query('SELECT admission_no, batch_id FROM admissions'),
+      pool.query('SELECT DISTINCT student_id, subject_id FROM attendance')
     ]);
 
     const batches = bRows
-      .map(r => ({ id: String(r.get('id') || '').trim(), name: String(r.get('name') || '').trim() }))
+      .map(r => ({ id: String(r.id || '').trim(), name: String(r.name || '').trim() }))
       .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
 
     const subjects = sRows
-      .map(r => ({
-        id: String(r.get('id') || '').trim(),
-        name: String(r.get('name') || '').trim(),
-        batch_id: String(r.get('batch_id') || '').trim()
-      }))
+      .map(r => ({ id: String(r.id || '').trim(), name: String(r.name || '').trim(), batch_id: String(r.batch_id || '').trim() }))
       .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
 
-    // 1. students & admissions രണ്ട് ടാബിൽ നിന്നും ഓരോ കുട്ടിയുടെയും batch_id ലിസ്റ്റ് എടുക്കുന്നു
     const studentBatchesByAdm = {};
     const collectBatches = (rows) => {
       rows.forEach(r => {
-        const adm = String(r.get('admission_no') || r.get('student_id') || '').trim().toLowerCase();
+        const adm = String(r.admission_no || '').trim().toLowerCase();
         if (!adm) return;
-        const bIds = String(r.get('batch_id') || '').split(',').map(x => x.trim()).filter(Boolean);
+        const bIds = String(r.batch_id || '').split(',').map(x => x.trim()).filter(Boolean);
         if (!studentBatchesByAdm[adm]) studentBatchesByAdm[adm] = new Set();
         bIds.forEach(id => studentBatchesByAdm[adm].add(id));
       });
@@ -266,7 +221,6 @@ router.get('/monthly-report', requireAuth, checkAttendanceView, async (req, res)
     collectBatches(stRows);
     collectBatches(admRows);
 
-    // 2. ഓരോ ബാച്ചിലെയും കുട്ടികൾ ഉൾപ്പെടുന്ന മറ്റു ബാച്ചുകൾ (relatedBatchesMap)
     const relatedBatchesMap = {};
     batches.forEach(b => { relatedBatchesMap[b.id] = new Set([b.id]); });
 
@@ -278,13 +232,12 @@ router.get('/monthly-report', requireAuth, checkAttendanceView, async (req, res)
       });
     });
 
-    // 3. ആ ബാച്ചിലെ കുട്ടികൾക്ക് ഹാജർ രേഖപ്പെടുത്തിയിട്ടുള്ള എല്ലാ subject_id-കളും
     const relatedSubjectsMap = {};
     batches.forEach(b => { relatedSubjectsMap[b.id] = new Set(); });
 
     attRows.forEach(r => {
-      const adm = String(r.get('admission_no') || r.get('student_id') || '').trim().toLowerCase();
-      const subId = String(r.get('subject_id') || '').trim();
+      const adm = String(r.student_id || '').trim().toLowerCase();
+      const subId = String(r.subject_id || '').trim();
       if (!adm || !subId) return;
 
       const stuBatches = studentBatchesByAdm[adm];
@@ -302,12 +255,7 @@ router.get('/monthly-report', requireAuth, checkAttendanceView, async (req, res)
     const relatedSubjectsObj = {};
     Object.keys(relatedSubjectsMap).forEach(k => { relatedSubjectsObj[k] = Array.from(relatedSubjectsMap[k]); });
 
-    res.render('attveiw', {
-      batches,
-      subjects,
-      relatedBatchesMap: relatedBatchesObj,
-      relatedSubjectsMap: relatedSubjectsObj
-    });
+    res.render('attveiw', { batches, subjects, relatedBatchesMap: relatedBatchesObj, relatedSubjectsMap: relatedSubjectsObj });
   } catch (err) {
     res.status(500).send("Database Error: " + err.message);
   }
@@ -319,42 +267,32 @@ router.get('/api/monthly-matrix', requireAuth, checkAttendanceView, async (req, 
 
   try {
     const daysInMonth = new Date(year, month, 0).getDate();
+    const monthPrefix = `${year}-${String(month).padStart(2, '0')}-%`;
 
-    const studentSheet = await getSheet('students');
-    const batchSheet = await getSheet('batches');
-    const attSheet = await getSheet('attendance');
-
-    const [sRows, bRows, attRows, userMap] = await Promise.all([
-      studentSheet.getRows(),
-      batchSheet.getRows(),
-      attSheet.getRows(),
+    const [[sRows], [bRows], [attRows], userMap] = await Promise.all([
+      pool.query('SELECT * FROM students WHERE LOWER(TRIM(status)) = "active" AND TRIM(full_name) != ""'),
+      pool.query('SELECT * FROM batches'),
+      pool.query('SELECT * FROM attendance WHERE date LIKE ?', [monthPrefix]),
       getUserMap()
     ]);
 
     const batchMap = {};
-    bRows.forEach(r => { batchMap[r.get('id')] = r.get('name'); });
+    bRows.forEach(r => { batchMap[r.id] = r.name; });
 
-    let students = sRows
-      .filter(r => (r.get('status') || '').trim().toLowerCase() === 'active' && (r.get('full_name') || '').trim() !== '')
-      .map(r => {
-        const admNo = String(r.get('admission_no') || '').trim();
-        const rawBatchIds = String(r.get('batch_id') || '').split(',').map(id => id.trim()).filter(Boolean);
-        const mainBatchId = rawBatchIds[0];
-
-        return {
-          admission_no: admNo,
-          roll_no: r.get('roll_no') || admNo,
-          full_name: r.get('full_name'),
-          batch_id: r.get('batch_id'),
-          batch_name: batchMap[mainBatchId] || 'N/A'
-        };
-      });
+    let students = sRows.map(r => {
+      const admNo = String(r.admission_no || '').trim();
+      const rawBatchIds = String(r.batch_id || '').split(',').map(id => id.trim()).filter(Boolean);
+      return {
+        admission_no: admNo,
+        roll_no: r.roll_no || admNo,
+        full_name: r.full_name,
+        batch_id: r.batch_id,
+        batch_name: batchMap[rawBatchIds[0]] || 'N/A'
+      };
+    });
 
     if (batch_id !== 'all') {
-      students = students.filter(s => {
-        const studentBatches = String(s.batch_id || '').split(',').map(id => id.trim());
-        return studentBatches.includes(String(batch_id).trim());
-      });
+      students = students.filter(s => String(s.batch_id || '').split(',').map(id => id.trim()).includes(String(batch_id).trim()));
     }
 
     students.sort((a, b) => {
@@ -367,23 +305,21 @@ router.get('/api/monthly-matrix', requireAuth, checkAttendanceView, async (req, 
     const teachersSet = new Set();
 
     attRows.forEach(r => {
-      const rDateStr = String(r.get('date') || '').trim();
+      const rDateStr = String(r.date || '').trim();
       if (!rDateStr) return;
 
-      const [rYear, rMonth, rDay] = rDateStr.split('-').map(Number);
-      const matchMonth = rMonth === parseInt(month);
-      const matchYear = rYear === parseInt(year);
-      const matchBatch = batch_id === 'all' || String(r.get('batch_id')).trim() === String(batch_id).trim();
-      const matchSub = !subject_id || subject_id === 'all' || String(r.get('subject_id')).trim() === String(subject_id).trim();
+      const [, , rDayStr] = rDateStr.split('-');
+      const rDay = parseInt(rDayStr, 10);
+      const matchBatch = batch_id === 'all' || String(r.batch_id).trim() === String(batch_id).trim();
+      const matchSub = !subject_id || subject_id === 'all' || String(r.subject_id).trim() === String(subject_id).trim();
 
-      if (matchMonth && matchYear && matchBatch && matchSub) {
-        const studentAdm = String(r.get('admission_no') || r.get('student_id') || '').trim();
-        const st = String(r.get('status') || '').trim().toLowerCase();
-        const markedByRaw = String(r.get('user') || '').trim();
+      if (matchBatch && matchSub) {
+        const studentAdm = String(r.student_id || '').trim();
+        const st = String(r.status || '').trim().toLowerCase();
+        const markedByRaw = String(r.user || '').trim();
 
         if (markedByRaw) {
-          const teacherName = userMap[markedByRaw.toLowerCase()] || markedByRaw;
-          teachersSet.add(teacherName);
+          teachersSet.add(userMap[markedByRaw.toLowerCase()] || markedByRaw);
         }
 
         if (!attMap[studentAdm]) attMap[studentAdm] = {};
@@ -391,13 +327,7 @@ router.get('/api/monthly-matrix', requireAuth, checkAttendanceView, async (req, 
       }
     });
 
-    res.json({
-      success: true,
-      students,
-      attMap,
-      daysInMonth,
-      markedTeachers: Array.from(teachersSet).join(', ') || '-'
-    });
+    res.json({ success: true, students, attMap, daysInMonth, markedTeachers: Array.from(teachersSet).join(', ') || '-' });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -408,49 +338,42 @@ router.get('/api/student-day-details', requireAuth, checkAttendanceView, async (
   if (!admission_no || !date) return res.status(400).json({ success: false, error: 'Admission Number and Date are required!' });
 
   try {
-    const studentSheet = await getSheet('students');
-    const batchSheet = await getSheet('batches');
-    const subjectSheet = await getSheet('subjects');
-    const attSheet = await getSheet('attendance');
-
-    const [sRows, bRows, subRows, attRows, userMap] = await Promise.all([
-      studentSheet.getRows(),
-      batchSheet.getRows(),
-      subjectSheet.getRows(),
-      attSheet.getRows(),
+    const targetAdmNo = String(admission_no).trim();
+    const [[sRows], [bRows], [subRows], [attRows], userMap] = await Promise.all([
+      pool.query('SELECT * FROM students WHERE admission_no = ?', [targetAdmNo]),
+      pool.query('SELECT * FROM batches'),
+      pool.query('SELECT * FROM subjects'),
+      pool.query('SELECT * FROM attendance WHERE student_id = ? AND date = ?', [targetAdmNo, String(date).trim()]),
       getUserMap()
     ]);
 
+    if (sRows.length === 0) return res.status(404).json({ success: false, error: 'Student not found!' });
+    const studentRow = sRows[0];
+
     const batchMap = {};
-    bRows.forEach(r => { batchMap[r.get('id')] = r.get('name'); });
+    bRows.forEach(r => { batchMap[r.id] = r.name; });
 
     const subjectMap = {};
-    subRows.forEach(r => { subjectMap[r.get('id')] = r.get('name'); });
+    subRows.forEach(r => { subjectMap[r.id] = r.name; });
 
-    const targetAdmNo = String(admission_no).trim();
-    const studentRow = sRows.find(r => String(r.get('admission_no')).trim() === targetAdmNo);
-    if (!studentRow) return res.status(404).json({ success: false, error: 'Student not found!' });
-
-    const rawBatchIds = String(studentRow.get('batch_id') || '').split(',').map(id => id.trim()).filter(Boolean);
+    const rawBatchIds = String(studentRow.batch_id || '').split(',').map(id => id.trim()).filter(Boolean);
     const batchNames = rawBatchIds.map(id => batchMap[id]).filter(Boolean).join(', ');
 
     const student = {
       admission_no: targetAdmNo,
-      full_name: studentRow.get('full_name'),
+      full_name: studentRow.full_name,
       batch_name: batchNames || 'N/A'
     };
 
-    const sessions = attRows
-      .filter(r => String(r.get('admission_no') || r.get('student_id')).trim() === targetAdmNo && String(r.get('date')).trim() === String(date).trim())
-      .map(r => {
-        const rawUser = String(r.get('user') || '').trim();
-        return {
-          subject_name: subjectMap[r.get('subject_id')] || 'General',
-          user: rawUser ? (userMap[rawUser.toLowerCase()] || rawUser) : '-',
-          status: r.get('status'),
-          created_at: r.get('date')
-        };
-      });
+    const sessions = attRows.map(r => {
+      const rawUser = String(r.user || '').trim();
+      return {
+        subject_name: subjectMap[r.subject_id] || 'General',
+        user: rawUser ? (userMap[rawUser.toLowerCase()] || rawUser) : '-',
+        status: r.status,
+        created_at: r.date
+      };
+    });
 
     res.json({ success: true, student, sessions });
   } catch (err) {
