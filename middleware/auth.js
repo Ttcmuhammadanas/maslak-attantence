@@ -2,7 +2,7 @@ const bcrypt = require('bcryptjs');
 
 function isProtectedAdmin(row) {
   if (!row) return false;
-  const role = String(row.get('role') || '').trim().toLowerCase();
+  const role = String(row.role || '').trim().toLowerCase();
   return role === 'super_admin' || role === 'admin';
 }
 
