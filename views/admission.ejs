@@ -283,7 +283,7 @@
     </div>
   </div>
 
-  <!-- Staff Direct Admission Modal (Roll No Removed) -->
+  <!-- Staff Direct Admission Modal -->
   <div id="staffNewAdmModal" class="modal" onclick="if(event.target === this) closeStaffNewAdmModal()">
     <div class="modal-content modal-lg">
       <div class="modal-header">
@@ -388,12 +388,12 @@
           </div>
 
           <div class="field-box">
-            <label>Student Photo Upload:</label>
+            <label>Student Photo Upload (Max 1 MB):</label>
             <input type="file" id="stPhoto" name="photo" accept="image/*">
           </div>
 
           <div class="field-box">
-            <label>Aadhaar Document Upload (Image/PDF):</label>
+            <label>Aadhaar Document Upload (Max 1 MB):</label>
             <input type="file" id="stAadhaarFile" name="aadhaar_doc" accept="image/*,.pdf">
           </div>
         </div>
@@ -470,7 +470,7 @@
     </div>
   </div>
 
-  <!-- Edit Admission Modal (Roll No Removed) -->
+  <!-- Edit Admission Modal -->
   <div id="editAdmModal" class="modal" onclick="if(event.target === this) closeEditAdmModal()">
     <div class="modal-content modal-lg">
       <div class="modal-header">
@@ -575,12 +575,12 @@
         </div>
 
         <div class="field-box">
-          <label>Update Photo (Optional): <span id="currentPhotoLink"></span></label>
+          <label>Update Photo (Max 1 MB): <span id="currentPhotoLink"></span></label>
           <input type="file" id="editAdmPhoto" accept="image/*">
         </div>
 
         <div class="field-box">
-          <label>Update Aadhaar Doc (Optional): <span id="currentDocLink"></span></label>
+          <label>Update Aadhaar Doc (Max 1 MB): <span id="currentDocLink"></span></label>
           <input type="file" id="editAdmAadhaarFile" accept="image/*,.pdf">
         </div>
       </div>
@@ -648,6 +648,35 @@
       const searchInput = document.getElementById('admissionSearch');
       if (searchInput) searchInput.blur();
     });
+
+    // Compress images automatically so they stay well under 1 MB
+    function compressImageUnder1MB(file, maxDim = 800) {
+      return new Promise((resolve) => {
+        if (!file || !file.type.startsWith('image/')) {
+          return resolve(file);
+        }
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            let w = img.width, h = img.height;
+            if (w > maxDim || h > maxDim) {
+              if (w > h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+              else { w = Math.round((w * maxDim) / h); h = maxDim; }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+            canvas.toBlob((blob) => resolve(blob || file), 'image/jpeg', 0.8);
+          };
+          img.onerror = () => resolve(file);
+          img.src = e.target.result;
+        };
+        reader.onerror = () => resolve(file);
+        reader.readAsDataURL(file);
+      });
+    }
 
     function setStatusFilter(statusVal, btnEl) {
       currentStatusFilter = statusVal;
@@ -776,6 +805,13 @@
       allActionBtns.forEach(b => b.disabled = true);
       if (clickedBtn) clickedBtn.innerText = saveMode === 'draft' ? 'Saving...' : 'Submitting...';
 
+      const resetNewBtns = () => {
+        isSubmittingNewAdm = false;
+        allActionBtns.forEach(b => b.disabled = false);
+        if (clickedBtn) clickedBtn.innerText = prevBtnText;
+      };
+
+      const max1MB = 1 * 1024 * 1024;
       const formData = new FormData();
       formData.append('full_name', full_name);
       formData.append('dob', dob);
@@ -798,10 +834,24 @@
       formData.append('status', saveMode);
 
       const photoInput = document.getElementById('stPhoto');
-      if (photoInput.files[0]) formData.append('photo', photoInput.files[0]);
+      if (photoInput.files[0]) {
+        const compPhoto = await compressImageUnder1MB(photoInput.files[0]);
+        if (compPhoto.size > max1MB) {
+          alert('Photo size must be under 1 MB!');
+          return resetNewBtns();
+        }
+        formData.append('photo', compPhoto, photoInput.files[0].name);
+      }
 
       const aadhaarInput = document.getElementById('stAadhaarFile');
-      if (aadhaarInput.files[0]) formData.append('aadhaar_doc', aadhaarInput.files[0]);
+      if (aadhaarInput.files[0]) {
+        const compDoc = await compressImageUnder1MB(aadhaarInput.files[0]);
+        if (compDoc.size > max1MB) {
+          alert('Aadhaar document size must be under 1 MB!');
+          return resetNewBtns();
+        }
+        formData.append('aadhaar_doc', compDoc, aadhaarInput.files[0].name);
+      }
 
       try {
         const res = await fetch('/api/admissions', { method: 'POST', body: formData });
@@ -822,15 +872,11 @@
           }
         } else {
           alert('Error: ' + (data.error || 'Failed to save admission!'));
-          isSubmittingNewAdm = false;
-          allActionBtns.forEach(b => b.disabled = false);
-          if (clickedBtn) clickedBtn.innerText = prevBtnText;
+          resetNewBtns();
         }
       } catch (err) {
         alert('Server connection failed!');
-        isSubmittingNewAdm = false;
-        allActionBtns.forEach(b => b.disabled = false);
-        if (clickedBtn) clickedBtn.innerText = prevBtnText;
+        resetNewBtns();
       }
     }
 
@@ -1184,10 +1230,17 @@
       allActionBtns.forEach(b => b.disabled = true);
       if (clickedBtn) clickedBtn.innerText = mode === 'draft' ? 'Saving...' : 'Updating...';
 
+      const resetEditBtns = () => {
+        isSavingEditAdm = false;
+        allActionBtns.forEach(b => b.disabled = false);
+        if (clickedBtn) clickedBtn.innerText = prevBtnText;
+      };
+
       let newStatus = currentStatus;
       if (mode === 'draft') newStatus = 'draft';
       else if (currentStatus === 'draft') newStatus = 'pending';
 
+      const max1MB = 1 * 1024 * 1024;
       const formData = new FormData();
       formData.append('full_name', full_name);
       formData.append('dob', dob);
@@ -1211,10 +1264,24 @@
       formData.append('status', newStatus);
 
       const photoInput = document.getElementById('editAdmPhoto');
-      if (photoInput.files[0]) formData.append('photo', photoInput.files[0]);
+      if (photoInput.files[0]) {
+        const compPhoto = await compressImageUnder1MB(photoInput.files[0]);
+        if (compPhoto.size > max1MB) {
+          alert('Photo size must be under 1 MB!');
+          return resetEditBtns();
+        }
+        formData.append('photo', compPhoto, photoInput.files[0].name);
+      }
 
       const aadhaarInput = document.getElementById('editAdmAadhaarFile');
-      if (aadhaarInput.files[0]) formData.append('aadhaar_doc', aadhaarInput.files[0]);
+      if (aadhaarInput.files[0]) {
+        const compDoc = await compressImageUnder1MB(aadhaarInput.files[0]);
+        if (compDoc.size > max1MB) {
+          alert('Aadhaar document size must be under 1 MB!');
+          return resetEditBtns();
+        }
+        formData.append('aadhaar_doc', compDoc, aadhaarInput.files[0].name);
+      }
 
       try {
         const res = await fetch(`/api/admissions/${encodeURIComponent(admNo)}`, { method: 'PUT', body: formData });
@@ -1223,15 +1290,11 @@
           location.reload();
         } else {
           alert('Error: ' + (data.error || 'Failed to update admission!'));
-          isSavingEditAdm = false;
-          allActionBtns.forEach(b => b.disabled = false);
-          if (clickedBtn) clickedBtn.innerText = prevBtnText;
+          resetEditBtns();
         }
       } catch (err) {
         alert('Server error while updating!');
-        isSavingEditAdm = false;
-        allActionBtns.forEach(b => b.disabled = false);
-        if (clickedBtn) clickedBtn.innerText = prevBtnText;
+        resetEditBtns();
       }
     }
 
@@ -1275,8 +1338,14 @@
       }
 
       const formData = new FormData();
-      if (hFile) formData.append('print_header', hFile);
-      if (fFile) formData.append('print_footer', fFile);
+      if (hFile) {
+        const compH = await compressImageUnder1MB(hFile, 1000);
+        formData.append('print_header', compH, hFile.name);
+      }
+      if (fFile) {
+        const compF = await compressImageUnder1MB(fFile, 1000);
+        formData.append('print_footer', compF, fFile.name);
+      }
 
       btn.disabled = true;
       btn.innerText = 'Uploading...';

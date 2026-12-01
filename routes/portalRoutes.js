@@ -1,17 +1,55 @@
 const express = require('express');
 const router = express.Router();
+const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
 const bcrypt = require('bcryptjs');
 const { pool } = require('../config/db');
-const { getBrandingUrls } = require('../config/upload');
+const { getBrandingUrls, getIdBrandingUrls } = require('../config/upload');
 const { requireAuth, hashPassword, verifyPassword } = require('../middleware/auth');
 
 const photoStorage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, path.join(__dirname, '../public/uploads')),
   filename: (req, file, cb) => cb(null, Date.now() + '-' + file.originalname.replace(/\s+/g, '_'))
 });
-const studentPhotoUpload = multer({ storage: photoStorage });
+
+const studentPhotoUpload = multer({
+  storage: photoStorage,
+  limits: { fileSize: 1 * 1024 * 1024 } // Max 1 MB limit
+});
+
+// Helper: Convert uploaded file to Base64 Data URL for permanent TiDB storage
+function fileToBase64(fileObj) {
+  if (!fileObj || !fileObj.path) return '';
+  if (fileObj.size > 1 * 1024 * 1024) {
+    try { fs.unlinkSync(fileObj.path); } catch (e) {}
+    throw new Error('Photo size must be under 1 MB!');
+  }
+  try {
+    const b64 = fs.readFileSync(fileObj.path).toString('base64');
+    const dataUrl = `data:${fileObj.mimetype};base64,${b64}`;
+    try { fs.unlinkSync(fileObj.path); } catch (e) {}
+    return dataUrl;
+  } catch (e) {
+    return '';
+  }
+}
+
+// Helper: Fetch Header & Footer from TiDB (with local fallback)
+async function getDbBranding(key, fallbackFn) {
+  const fallback = fallbackFn ? fallbackFn() : { headerUrl: '', footerUrl: '' };
+  try {
+    const [rows] = await pool.query('SELECT config_json FROM app_configs WHERE config_key = ?', [key]);
+    if (rows.length > 0 && rows[0].config_json) {
+      const dbData = JSON.parse(rows[0].config_json);
+      return {
+        headerUrl: dbData.headerUrl || fallback.headerUrl || '',
+        footerUrl: dbData.footerUrl || fallback.footerUrl || ''
+      };
+    }
+  } catch (e) {}
+  return fallback;
+}
 
 const DEFAULT_PORTAL_CFG = {
   globalShowForm: true,
@@ -268,11 +306,12 @@ router.get('/my-admission-form', async (req, res) => {
   const targetAdmNo = String(req.session.student.admission_no || '').trim();
 
   try {
-    const [[aRows], [bRows], portalCfg, formTpl] = await Promise.all([
+    const [[aRows], [bRows], portalCfg, formTpl, branding] = await Promise.all([
       pool.query('SELECT * FROM admissions WHERE LOWER(TRIM(admission_no)) = ?', [targetAdmNo.toLowerCase()]),
       pool.query('SELECT * FROM batches'),
       getConfigJson('portal_config', DEFAULT_PORTAL_CFG),
-      getConfigJson('form_config', {})
+      getConfigJson('form_config', {}),
+      getDbBranding('form_branding', getBrandingUrls)
     ]);
 
     const perms = getEffectiveStudentPerms(portalCfg, targetAdmNo);
@@ -313,14 +352,23 @@ router.get('/my-admission-form', async (req, res) => {
       created_at: admRow.created_at || ''
     };
 
-    const branding = getBrandingUrls();
     res.render('student_application_print', { student, branding, formTpl, perms });
   } catch (err) {
     res.status(500).send('Database Error: ' + err.message);
   }
 });
 
-router.post('/api/my-admission-update', studentPhotoUpload.single('photo'), async (req, res) => {
+router.post('/api/my-admission-update', (req, res, next) => {
+  studentPhotoUpload.single('photo')(req, res, (err) => {
+    if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(400).json({ success: false, error: 'Photo size must be under 1 MB!' });
+      }
+      return res.status(400).json({ success: false, error: err.message });
+    }
+    next();
+  });
+}, async (req, res) => {
   if (!req.session || !req.session.student) return res.status(401).json({ success: false, error: 'Unauthorized' });
   const targetAdmNo = String(req.session.student.admission_no || '').trim();
 
@@ -353,15 +401,17 @@ router.post('/api/my-admission-update', studentPhotoUpload.single('photo'), asyn
     });
 
     if (perms.allowedFields.includes('photo_file') && req.file) {
-      updates.push('photo_file = ?');
-      params.push(`/uploads/${req.file.filename}`);
+      const b64Photo = fileToBase64(req.file);
+      if (b64Photo) {
+        updates.push('photo_file = ?');
+        params.push(b64Photo);
+      }
     }
 
     if (updates.length > 0) {
       params.push(exactAdmNo);
       await pool.query(`UPDATE admissions SET ${updates.join(', ')} WHERE admission_no = ?`, params);
 
-      // students ടേബിളിലും പേര്, ഫോൺ, ജനനത്തീയതി എന്നിവ ഉണ്ടെങ്കിൽ അപ്ഡേറ്റ് ചെയ്യുന്നു
       const studentSyncKeys = ['full_name', 'dob', 'phone'];
       const stUpdates = [];
       const stParams = [];
@@ -391,11 +441,12 @@ router.get('/my-id-card', async (req, res) => {
   const targetAdmNo = String(req.session.student.admission_no || '').trim();
 
   try {
-    const [[aRows], [bRows], portalCfg, idTpl] = await Promise.all([
+    const [[aRows], [bRows], portalCfg, idTpl, idBranding] = await Promise.all([
       pool.query('SELECT * FROM admissions WHERE LOWER(TRIM(admission_no)) = ?', [targetAdmNo.toLowerCase()]),
       pool.query('SELECT * FROM batches'),
       getConfigJson('portal_config', DEFAULT_PORTAL_CFG),
-      getConfigJson('id_config', {})
+      getConfigJson('id_config', {}),
+      getDbBranding('id_branding', typeof getIdBrandingUrls === 'function' ? getIdBrandingUrls : getBrandingUrls)
     ]);
 
     const perms = getEffectiveStudentPerms(portalCfg, targetAdmNo);
@@ -433,9 +484,6 @@ router.get('/my-id-card', async (req, res) => {
       batch_name: batchNames.join(', ') || 'No Batch',
       created_at: admRow.created_at || ''
     };
-
-    const { getIdBrandingUrls } = require('../config/upload');
-    const idBranding = typeof getIdBrandingUrls === 'function' ? getIdBrandingUrls() : getBrandingUrls();
 
     res.render('student_id_card', { student, idBranding, idTpl });
   } catch (err) {
