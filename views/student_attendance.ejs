@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Student Portal - <%= student.full_name %></title>
-  <style>
+ <style>
     :root {
       --bg-page: #f1f5f9;
       --surface: #ffffff;
@@ -320,7 +320,7 @@
     .status-pill.active-absent { background: #dc2626; color: #fff; border-color: #dc2626; }
     .status-pill.active-leave { background: #ca8a04; color: #fff; border-color: #ca8a04; }
 
-    /* Compact Mini Cubes Grid */
+    /* Compact Mini Cubes Grid with Max-Width & Text Wrapping */
     .att-boxes-wrap {
       background: var(--surface);
       border-radius: 14px;
@@ -330,16 +330,19 @@
     }
     .att-boxes-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(105px, 1fr));
-      gap: 6px;
+      grid-template-columns: repeat(auto-fill, minmax(115px, 145px));
+      justify-content: start;
+      gap: 7px;
     }
     .att-mini-box {
+      width: 100%;
+      max-width: 145px;
       border-radius: 8px;
-      padding: 6px 8px;
+      padding: 7px 8px;
       border: 1px solid transparent;
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 3px;
     }
 
     /* Low Green for Present */
@@ -379,25 +382,29 @@
       border-radius: 99px;
       text-transform: uppercase;
       line-height: 1.2;
+      flex-shrink: 0;
     }
     .present .mini-tag { background: #dcfce7; color: #15803d; }
     .absent .mini-tag { background: #fee2e2; color: #b91c1c; }
     .leave .mini-tag { background: #fef9c3; color: #854d0e; }
 
+    /* Text wraps cleanly to next line instead of truncating */
     .mini-sub {
       font-size: 11px;
       font-weight: 700;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      line-height: 1.25;
+      white-space: normal;
+      word-wrap: break-word;
+      overflow-wrap: break-word;
     }
     .mini-teacher {
       font-size: 9.5px;
-      opacity: 0.78;
+      opacity: 0.82;
       font-weight: 600;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      line-height: 1.2;
+      white-space: normal;
+      word-wrap: break-word;
+      overflow-wrap: break-word;
     }
 
     @media (max-width: 640px) {
@@ -407,6 +414,7 @@
       .stat-box h4 { font-size: 16px; }
       .stat-box span { font-size: 9px; letter-spacing: 0; }
       .att-boxes-grid { grid-template-columns: repeat(3, 1fr); gap: 5px; }
+      .att-mini-box { max-width: 100%; }
       .quick-filter-bar { flex-direction: column; align-items: stretch; }
       .dropdown-group { width: 100%; }
       #batchFilterSelect, #subjectFilterSelect { flex: 1; min-width: 0; }
