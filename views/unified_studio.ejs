@@ -1,517 +1,1368 @@
-const express = require('express');
-const fs = require('fs');
-const router = express.Router();
-const { pool, generateNextAdmissionNo } = require('../config/db');
-const {
-  admUploads, brandingUpload, idBrandingUpload,
-  getBrandingUrls, getIdBrandingUrls
-} = require('../config/upload');
-const { requireAuth, requireStaffOrOwnStudent, checkAdmission, hashPassword } = require('../middleware/auth');
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pro Visual Design Studio</title>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
 
-// Helper: Save config/branding JSON cleanly into TiDB app_configs
-async function upsertAppConfig(key, objData) {
-  const jsonStr = JSON.stringify(objData);
-  const [existing] = await pool.query('SELECT config_key FROM app_configs WHERE config_key = ?', [key]);
-  if (existing.length > 0) {
-    await pool.query('UPDATE app_configs SET config_json = ? WHERE config_key = ?', [jsonStr, key]);
-  } else {
-    await pool.query('INSERT INTO app_configs (config_key, config_json) VALUES (?, ?)', [key, jsonStr]);
-  }
-}
+  <% const studentMode = (typeof isStudentView !== 'undefined' && isStudentView); %>
 
-// Helper: Fetch Header & Footer from TiDB (with local fallback)
-async function getDbBranding(key, fallbackFn) {
-  const fallback = fallbackFn ? fallbackFn() : { headerUrl: '', footerUrl: '' };
-  const [rows] = await pool.query('SELECT config_json FROM app_configs WHERE config_key = ?', [key]);
-  if (rows.length > 0 && rows[0].config_json) {
-    try {
-      const dbData = JSON.parse(rows[0].config_json);
-      return {
-        headerUrl: dbData.headerUrl || fallback.headerUrl || '',
-        footerUrl: dbData.footerUrl || fallback.footerUrl || ''
-      };
-    } catch (e) {}
-  }
-  return fallback;
-}
+  <% if (studentMode) { %>
+  <style>
+    .mode-switcher, .context-toolbar, .left-dock, .admin-only, .page-chip-bar, .zoom-pill, .resize-handle {
+      display: none !important;
+    }
+    body {
+      height: auto !important;
+      min-height: 100vh !important;
+      overflow-y: auto !important;
+    }
+    .studio-body {
+      display: flex !important;
+      justify-content: center !important;
+      align-items: flex-start !important;
+      overflow: visible !important;
+    }
+    .canvas-viewport {
+      width: 100% !important;
+      padding: 28px 12px !important;
+      display: flex !important;
+      justify-content: center !important;
+      align-items: center !important;
+      overflow: visible !important;
+    }
+    .zoom-wrapper {
+      transform: scale(1) !important;
+    }
+  </style>
+  <% } %>
 
-// Helper: Convert uploaded file to Base64 Data URL for permanent TiDB storage
-function fileToBase64(fileObj) {
-  if (!fileObj || !fileObj.path) return '';
-  try {
-    const b64 = fs.readFileSync(fileObj.path).toString('base64');
-    const dataUrl = `data:${fileObj.mimetype};base64,${b64}`;
-    try { fs.unlinkSync(fileObj.path); } catch (e) {}
-    return dataUrl;
-  } catch (e) {
-    return '';
-  }
-}
-
-// Public Online Application Page
-router.get('/apply', async (req, res) => {
-  try {
-    const branding = await getDbBranding('form_branding', getBrandingUrls);
-    res.render('apply_admission', { branding });
-  } catch (err) {
-    res.status(500).send('Error loading admission form: ' + err.message);
-  }
-});
-
-// Public Online Application Submit (Saves Photo & Aadhaar in TiDB)
-router.post('/api/public-admissions', admUploads, async (req, res) => {
-  try {
-    const {
-      full_name, dob, father_name, phone, guardian_phone, aadhaar_no,
-      address, place, pin, district, state, is_muthallim, prev_institution, prev_place,
-      school_class, madrasa_class, password
-    } = req.body;
-
-    if (
-      !full_name || !dob || !father_name || !aadhaar_no ||
-      !phone || !guardian_phone || !pin || !place ||
-      !district || !state || !address || !madrasa_class || !school_class || !password
-    ) {
-      return res.status(400).json({ success: false, error: 'Please fill in all required fields!' });
+  <style>
+    :root {
+      --bg-app: #f3f4f6;
+      --bg-surface: #ffffff;
+      --border-light: #e5e7eb;
+      --text-main: #111827;
+      --text-muted: #6b7280;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
     }
 
-    if (is_muthallim === 'yes' && (!prev_institution || !prev_place)) {
-      return res.status(400).json({ success: false, error: 'Please enter Previous Institution Name and Place!' });
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background-color: var(--bg-app);
+      background-image: radial-gradient(#d1d5db 1px, transparent 1px);
+      background-size: 20px 20px;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text-main);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
     }
 
-    if (!req.files?.photo?.[0] || !req.files?.aadhaar_doc?.[0]) {
-      return res.status(400).json({ success: false, error: 'Please upload both Student Photo and Aadhaar Document!' });
+    /* 1. Top Header */
+    .top-header {
+      height: 52px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-light);
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      z-index: 50;
     }
+    .header-left, .header-center, .header-right { display: flex; align-items: center; gap: 8px; }
+    .back-link { text-decoration: none; color: var(--text-muted); font-size: 13px; font-weight: 600; padding: 6px 10px; border-radius: 8px; }
+    .back-link:hover { background: #f3f4f6; color: var(--text-main); }
 
-    const appId = `APP-${Date.now()}`;
-    const photoPath = fileToBase64(req.files.photo[0]);
-    const aadhaarPath = fileToBase64(req.files.aadhaar_doc[0]);
-    const hashedPassword = await hashPassword(password);
+    .mode-switcher { display: inline-flex; background: #f3f4f6; padding: 3px; border-radius: 10px; border: 1px solid var(--border-light); }
+    .mode-btn { border: none; background: transparent; padding: 5px 13px; font-size: 12.5px; font-weight: 600; color: var(--text-muted); border-radius: 7px; cursor: pointer; }
+    .mode-btn.active { background: var(--bg-surface); color: var(--primary); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
 
-    await pool.query(
-      `INSERT INTO online_admissions (app_id, full_name, dob, father_name, address, place, pin, district, state, is_muthallim, prev_institution, prev_place, school_class, madrasa_class, aadhaar_no, aadhaar_file, photo_file, phone, guardian_phone, password, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        appId, full_name.trim(), String(dob).trim(), father_name.trim(), address.trim(), place.trim(),
-        String(pin).trim(), district.trim(), state.trim(), is_muthallim === 'yes' ? 'yes' : 'no',
-        is_muthallim === 'yes' ? prev_institution.trim() : '', is_muthallim === 'yes' ? prev_place.trim() : '',
-        String(school_class).trim(), String(madrasa_class).trim(), String(aadhaar_no).trim(),
-        aadhaarPath, photoPath, String(phone).trim(), String(guardian_phone).trim(), hashedPassword,
-        new Date().toISOString().split('T')[0]
-      ]
-    );
+    .icon-btn { background: transparent; border: 1px solid transparent; color: #374151; padding: 5px 9px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .icon-btn:hover:not(:disabled) { background: #f3f4f6; border-color: var(--border-light); }
+    .icon-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 
-    res.json({ success: true, app_id: appId });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
+    .btn-action { padding: 6px 13px; border-radius: 8px; font-size: 12px; font-weight: 600; border: 1px solid var(--border-light); background: var(--bg-surface); color: var(--text-main); cursor: pointer; }
+    .btn-action:hover:not(:disabled) { background: #f9fafb; }
+    .btn-action:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-save { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .btn-save:hover:not(:disabled) { background: var(--primary-hover); }
 
-// Approve Online Admission
-router.post('/api/online-admissions/:appId/approve', requireAuth, checkAdmission, async (req, res) => {
-  try {
-    const targetAppId = String(req.params.appId).trim();
-    const [oRows] = await pool.query('SELECT * FROM online_admissions WHERE app_id = ?', [targetAppId]);
-    if (oRows.length === 0) return res.status(404).json({ success: false, error: 'Online application not found!' });
+    /* 2. Context-Aware Property Bar */
+    .context-toolbar {
+      min-height: 44px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-light);
+      padding: 5px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+    .ctx-badge { background: #eff6ff; color: var(--primary); font-weight: 700; padding: 3px 9px; border-radius: 6px; font-size: 11.5px; white-space: nowrap; }
+    .ctx-divider { width: 1px; height: 20px; background: var(--border-light); }
+    .ctx-item { display: flex; align-items: center; gap: 4px; white-space: nowrap; color: #4b5563; font-weight: 500; }
+    .ctx-input { border: 1px solid #d1d5db; border-radius: 6px; padding: 3px 5px; font-size: 11.5px; color: var(--text-main); background: #fff; }
+    .ctx-mini-btn { border: 1px solid #d1d5db; background: #fff; border-radius: 6px; padding: 3px 7px; font-size: 11px; font-weight: 600; cursor: pointer; color: #374151; }
+    .ctx-mini-btn:hover { background: #f3f4f6; }
 
-    const appRow = oRows[0];
-    const permanentAdmNo = await generateNextAdmissionNo();
-    const finalPassword = appRow.password || await hashPassword(permanentAdmNo);
+    /* 3. Main Workspace */
+    .studio-body { flex: 1; display: flex; overflow: hidden; }
+    .left-dock { width: 285px; background: var(--bg-surface); border-right: 1px solid var(--border-light); display: flex; flex-direction: column; flex-shrink: 0; }
+    .dock-tabs { display: flex; border-bottom: 1px solid var(--border-light); padding: 6px 8px 0; gap: 4px; }
+    .dock-tab { flex: 1; padding: 8px 4px; border: none; background: transparent; font-size: 12px; font-weight: 600; color: var(--text-muted); border-bottom: 2px solid transparent; cursor: pointer; }
+    .dock-tab.active { color: var(--primary); border-bottom-color: var(--primary); }
+    .dock-content { flex: 1; overflow-y: auto; padding: 13px; }
+    .section-lbl { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); margin: 0 0 7px; }
 
-    await pool.query(
-      `INSERT INTO admissions (admission_no, roll_no, full_name, dob, father_name, address, place, pin, district, state, is_muthallim, prev_institution, prev_place, aadhaar_no, aadhaar_file, photo_file, phone, guardian_phone, batch_id, password, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        permanentAdmNo, '', appRow.full_name || '', appRow.dob || '', appRow.father_name || '',
-        appRow.address || '', appRow.place || '', appRow.pin || '', appRow.district || '', appRow.state || '',
-        appRow.is_muthallim || 'no', appRow.prev_institution || '', appRow.prev_place || '',
-        appRow.aadhaar_no || '', appRow.aadhaar_file || '', appRow.photo_file || '',
-        appRow.phone || '', appRow.guardian_phone || '', '', finalPassword, 'pending',
-        new Date().toISOString().split('T')[0]
-      ]
-    );
+    .tool-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 16px; }
+    .tool-card { background: #f9fafb; border: 1px solid var(--border-light); border-radius: 8px; padding: 8px 6px; text-align: center; font-size: 11.5px; font-weight: 600; color: #374151; cursor: pointer; transition: 0.15s; }
+    .tool-card:hover { background: #eff6ff; border-color: #93c5fd; color: var(--primary); }
 
-    await pool.query('DELETE FROM online_admissions WHERE app_id = ?', [targetAppId]);
-    res.json({ success: true, admission_no: permanentAdmNo });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
+    .upload-card { background: #f9fafb; border: 1px dashed #d1d5db; border-radius: 8px; padding: 9px; margin-bottom: 10px; font-size: 11.5px; }
+    .upload-card label { display: block; font-weight: 600; margin-bottom: 4px; color: #374151; }
 
-router.delete('/api/online-admissions/:appId', requireAuth, checkAdmission, async (req, res) => {
-  try {
-    await pool.query('DELETE FROM online_admissions WHERE app_id = ?', [String(req.params.appId).trim()]);
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
+    /* Draggable Layers List */
+    .layer-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 6px 8px; border-radius: 7px; margin-bottom: 4px;
+      font-size: 11.5px; cursor: grab; border: 1px solid #f1f5f9; background: #fff;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    .layer-item:hover { background: #f8fafc; border-color: #e2e8f0; }
+    .layer-item.selected { background: #eff6ff; border-color: #93c5fd; color: var(--primary); font-weight: 600; }
+    .layer-item.drag-over-top { border-top: 2px solid var(--primary); }
+    .layer-drag-grip { color: #9ca3af; margin-right: 6px; font-size: 12px; cursor: grab; }
 
-// Admissions Management Page
-router.get('/admissions', requireAuth, checkAdmission, async (req, res) => {
-  try {
-    const [[aRows], [sRows], [bRows], [oRows], [cfgRows], nextAdmissionNo, branding] = await Promise.all([
-      pool.query('SELECT * FROM admissions WHERE TRIM(full_name) != ""'),
-      pool.query('SELECT admission_no, roll_no, batch_id FROM students'),
-      pool.query('SELECT * FROM batches'),
-      pool.query('SELECT * FROM online_admissions WHERE TRIM(full_name) != ""'),
-      pool.query('SELECT config_json FROM app_configs WHERE config_key = "form_config"'),
-      generateNextAdmissionNo(),
-      getDbBranding('form_branding', getBrandingUrls)
-    ]);
+    /* 4. Canvas Viewport */
+    .canvas-viewport { flex: 1; overflow: auto; padding: 28px; display: flex; flex-direction: column; align-items: center; gap: 28px; position: relative; }
+    .zoom-wrapper { transform-origin: top center; transition: transform 0.15s ease; display: flex; flex-direction: column; align-items: center; gap: 24px; }
+    .page-chip-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
 
-    const batchMap = {};
-    const batches = bRows.map(r => {
-      batchMap[r.id] = r.name;
-      return { id: r.id, name: r.name };
-    }).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    .design-sheet {
+      background: #ffffff;
+      position: relative;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.12);
+      border: 1px solid #d1d5db;
+      overflow: hidden;
+      user-select: none;
+    }
+    .design-sheet.active-sheet { box-shadow: 0 0 0 2px var(--primary), 0 12px 28px rgba(37, 99, 235, 0.14); }
 
-    const stuInfoMap = {};
-    sRows.forEach(r => {
-      const adm = String(r.admission_no || '').trim();
-      if (adm) {
-        stuInfoMap[adm] = {
-          roll_no: String(r.roll_no || '').trim(),
-          batch_id: String(r.batch_id || '').trim()
-        };
-      }
+    /* Draggable & 8-Direction Resizable Elements */
+    .drag-el { position: absolute; cursor: move; }
+    .drag-el:hover { outline: 1px dashed #60a5fa; }
+    .drag-el.selected { outline: 1.5px solid var(--primary) !important; }
+
+    /* 8 Resize Handles */
+    .resize-handle {
+      position: absolute;
+      width: 9px;
+      height: 9px;
+      background: #ffffff;
+      border: 1.5px solid var(--primary);
+      border-radius: 2px;
+      z-index: 999;
+    }
+    .rh-nw { top: -5px; left: -5px; cursor: nwse-resize; }
+    .rh-n  { top: -5px; left: calc(50% - 4.5px); cursor: ns-resize; }
+    .rh-ne { top: -5px; right: -5px; cursor: nesw-resize; }
+    .rh-e  { top: calc(50% - 4.5px); right: -5px; cursor: ew-resize; }
+    .rh-se { bottom: -5px; right: -5px; cursor: nwse-resize; }
+    .rh-s  { bottom: -5px; left: calc(50% - 4.5px); cursor: ns-resize; }
+    .rh-sw { bottom: -5px; left: -5px; cursor: nesw-resize; }
+    .rh-w  { top: calc(50% - 4.5px); left: -5px; cursor: ew-resize; }
+
+    .photo-placeholder { width: 100%; height: 100%; background: #f8fafc; display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 11px; color: #94a3b8; }
+    .photo-placeholder img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+    .banner-fit { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+
+    /* Zoom Pill */
+    .zoom-pill { position: fixed; bottom: 18px; right: 22px; background: var(--bg-surface); border: 1px solid var(--border-light); box-shadow: 0 4px 14px rgba(0,0,0,0.08); border-radius: 99px; padding: 4px 10px; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; z-index: 60; }
+    .zoom-pill button { border: none; background: transparent; font-size: 15px; font-weight: 700; cursor: pointer; color: #374151; padding: 0 4px; }
+  </style>
+</head>
+<body data-student-mode="<%= studentMode ? 'true' : 'false' %>">
+
+  <!-- Hidden File Input for Custom Image / Logo / Signature -->
+  <input type="file" id="customImgFileInput" accept="image/*" style="display:none;" onchange="handleCustomImageUpload(this)">
+
+  <!-- 1. Top Header -->
+  <header class="top-header">
+    <div class="header-left">
+      <% if (!studentMode) { %>
+        <a href="/dashboard" class="back-link">← Back</a>
+        <div class="mode-switcher">
+          <button type="button" id="tabFormStudio" class="mode-btn" onclick="switchStudioMode('form')">Admission Form</button>
+          <button type="button" id="tabIdStudio" class="mode-btn" onclick="switchStudioMode('id')">ID Card</button>
+        </div>
+      <% } else { %>
+        <a href="/my-attendance" class="back-link">← Back to Portal</a>
+        <strong style="font-size:14px;">My Student ID Card</strong>
+      <% } %>
+    </div>
+
+    <div class="header-center admin-only">
+      <button type="button" id="btnUndo" class="icon-btn" onclick="undoAction()" title="Ctrl + Z" disabled>↶ Undo</button>
+      <button type="button" id="btnRedo" class="icon-btn" onclick="redoAction()" title="Ctrl + Shift + Z" disabled>↷ Redo</button>
+      <button type="button" class="icon-btn" onclick="selectAllBoxes()" title="Ctrl + A">Select All</button>
+      <button type="button" id="btnAddPage" class="icon-btn" onclick="addNewPage()" style="color:var(--primary);">+ Add Page</button>
+    </div>
+
+    <div class="header-right">
+      <% if (studentMode) { %>
+        <button type="button" id="btnDownloadImg" class="btn-action" onclick="downloadStudentIdImage(this)">Download Image</button>
+        <button type="button" id="btnPrintPdf" class="btn-action btn-save" onclick="printOutput(this)">Download PDF</button>
+      <% } else { %>
+        <button type="button" id="btnResetLayout" class="btn-action" onclick="resetCurrentLayout()">Reset</button>
+        <button type="button" id="btnPrintPdf" class="btn-action" onclick="printOutput(this)">Print / PDF</button>
+        <button type="button" id="btnSaveLayout" class="btn-action btn-save" onclick="saveCurrentLayout(this)">Save for All</button>
+      <% } %>
+    </div>
+  </header>
+
+  <!-- 2. Context-Aware Property Bar -->
+  <div class="context-toolbar" id="contextToolbar">
+    <span class="ctx-badge" id="selBoxName">Click any item to select & drag edges to resize</span>
+
+    <div id="activeItemTools" style="display:none; flex-wrap:wrap; align-items:center; gap:8px;">
+      <!-- Multi-Select Align -->
+      <div class="ctx-item" id="ctxMultiAlign" style="display:none;">
+        <span>Align:</span>
+        <button type="button" class="ctx-mini-btn" onclick="alignSelectedBoxes('left')">Left</button>
+        <button type="button" class="ctx-mini-btn" onclick="alignSelectedBoxes('centerX')">Center</button>
+        <button type="button" class="ctx-mini-btn" onclick="alignSelectedBoxes('right')">Right</button>
+        <button type="button" class="ctx-mini-btn" onclick="alignSelectedBoxes('top')">Top</button>
+        <button type="button" class="ctx-mini-btn" onclick="alignSelectedBoxes('middleY')">Middle</button>
+        <div class="ctx-divider"></div>
+      </div>
+
+      <!-- Font Family, Size, Dimensions & Radius -->
+      <div class="ctx-item">
+        <label>Font</label>
+        <select id="inspFontFamily" class="ctx-input" style="max-width:110px;" onchange="commitHistory(); updateSelectedProp('fontFamily', this.value)" title="Font Style">
+          <option value="inherit">Default (Sans)</option>
+          <option value="Arial, Helvetica, sans-serif">Arial</option>
+          <option value="'Times New Roman', Times, serif">Times New Roman</option>
+          <option value="Georgia, serif">Georgia (Serif)</option>
+          <option value="'Courier New', Courier, monospace">Courier (Mono)</option>
+          <option value="'Trebuchet MS', sans-serif">Trebuchet</option>
+          <option value="Verdana, sans-serif">Verdana</option>
+          <option value="'Brush Script MT', cursive">Cursive / Sign</option>
+        </select>
+        <input type="number" id="inspFontSize" class="ctx-input" style="width:46px;" min="6" max="64" onchange="commitHistory()" oninput="updateSelectedProp('fontSize', Number(this.value))" title="Font Size">
+        <label><input type="checkbox" id="inspBold" onchange="commitHistory(); updateSelectedProp('bold', this.checked)"> <b>B</b></label>
+        <label>W</label>
+        <input type="number" id="inspWidth" class="ctx-input" style="width:52px;" min="5" max="794" onchange="commitHistory()" oninput="updateSelectedProp('width', Number(this.value))">
+        <label>H</label>
+        <input type="number" id="inspHeight" class="ctx-input" style="width:52px;" min="1" max="1123" onchange="commitHistory()" oninput="updateSelectedProp('height', Number(this.value))">
+        <label>Radius</label>
+        <input type="number" id="inspRadius" class="ctx-input" style="width:46px;" min="0" max="200" onchange="commitHistory()" oninput="updateSelectedProp('borderRadius', Number(this.value))" title="Corner Radius (px)">
+        <select id="inspAlign" class="ctx-input" onchange="commitHistory(); updateSelectedProp('align', this.value)">
+          <option value="left">Left</option>
+          <option value="center">Center</option>
+          <option value="right">Right</option>
+        </select>
+      </div>
+
+      <div class="ctx-divider"></div>
+
+      <!-- Border & Colors -->
+      <div class="ctx-item">
+        <label><input type="checkbox" id="inspShowBorder" onchange="commitHistory(); updateSelectedProp('border', this.checked)"> Border</label>
+        <input type="number" id="inspBorderWidth" class="ctx-input" style="width:40px;" min="1" max="12" onchange="commitHistory()" oninput="updateSelectedProp('borderWidth', Number(this.value))" title="Border Width">
+        <input type="color" id="inspBorderColor" onchange="commitHistory(); updateSelectedProp('borderColor', this.value)" title="Border Color">
+        <label>Text</label>
+        <input type="color" id="inspTextColor" onchange="commitHistory(); updateSelectedProp('textColor', this.value)" title="Text Color">
+        <label>Fill</label>
+        <input type="color" id="inspBgColor" onchange="commitHistory(); updateSelectedProp('bgColor', this.value)" title="Background Color">
+        <button type="button" class="ctx-mini-btn" onclick="commitHistory(); updateSelectedProp('bgColor', 'transparent')">No Fill</button>
+      </div>
+
+      <!-- Custom Text Edit -->
+      <div class="ctx-item" id="ctxTextEditGroup" style="display:none;">
+        <div class="ctx-divider"></div>
+        <label>Label/Text</label>
+        <input type="text" id="inspCustomText" class="ctx-input" style="width:165px;" onchange="commitHistory()" oninput="updateSelectedProp('customText', this.value)">
+      </div>
+
+      <!-- Delete Custom Shape / Image -->
+      <div class="ctx-item" id="ctxDeleteGroup" style="display:none;">
+        <button type="button" class="ctx-mini-btn" style="color:#dc2626; border-color:#fecaca;" onclick="deleteSelectedCustom()">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Studio Body -->
+  <div class="studio-body">
+    <!-- Tabbed Left Dock -->
+    <aside class="left-dock">
+      <div class="dock-tabs">
+        <button type="button" class="dock-tab active" onclick="switchLeftTab('elements', this)">Elements</button>
+        <button type="button" class="dock-tab" onclick="switchLeftTab('layers', this)">Layers (Drag)</button>
+        <button type="button" class="dock-tab" id="tabBtnStudents" style="display:none;" onclick="switchLeftTab('students', this)">Students</button>
+      </div>
+
+      <!-- Tab 1: Elements & Branding -->
+      <div class="dock-content" id="dockTab_elements">
+        <div id="idCardSizeBox" style="display:none; margin-bottom:14px;">
+          <p class="section-lbl">ID Card Orientation & Size</p>
+          <div class="tool-grid" style="margin-bottom:8px;">
+            <button type="button" class="tool-card" onclick="setIdCardDimensions(240, 380)">Vertical<br><small style="color:var(--text-muted)">54×86mm</small></button>
+            <button type="button" class="tool-card" onclick="setIdCardDimensions(380, 240)">Horizontal<br><small style="color:var(--text-muted)">86×54mm</small></button>
+          </div>
+          <div style="display:flex; gap:8px; font-size:11.5px;">
+            <label>W: <input type="number" id="idCanvasW" class="ctx-input" style="width:58px;" value="240" onchange="updateIdCanvasSize()"></label>
+            <label>H: <input type="number" id="idCanvasH" class="ctx-input" style="width:58px;" value="380" onchange="updateIdCanvasSize()"></label>
+          </div>
+        </div>
+
+        <p class="section-lbl">Add Shapes, Text & Images</p>
+        <div class="tool-grid">
+          <button type="button" class="tool-card" onclick="addCustomShape('rect')">▢ Box</button>
+          <button type="button" class="tool-card" onclick="addCustomShape('circle')">○ Circle</button>
+          <button type="button" class="tool-card" onclick="addCustomShape('line')">― Line</button>
+          <button type="button" class="tool-card" onclick="addCustomShape('text')">T Heading / Text</button>
+          <button type="button" class="tool-card" style="grid-column: span 2; background:#eff6ff; border-color:#bfdbfe; color:#1d4ed8;" onclick="triggerCustomImageUpload()">
+            🖼 Add Logo / Seal / Image
+          </button>
+        </div>
+
+        <p class="section-lbl">Header & Footer Banners</p>
+        <div class="upload-card">
+          <label>Header Image</label>
+          <input type="file" id="upHeaderFile" accept="image/*" style="width:100%; font-size:11px;" onchange="uploadActiveBanner('header')">
+        </div>
+        <div class="upload-card">
+          <label>Footer Image</label>
+          <input type="file" id="upFooterFile" accept="image/*" style="width:100%; font-size:11px;" onchange="uploadActiveBanner('footer')">
+        </div>
+      </div>
+
+      <!-- Tab 2: Drag & Drop Layers + Search Bar -->
+      <div class="dock-content" id="dockTab_layers" style="display:none;">
+        <p class="section-lbl">Drag Layers to Reorder / Toggle</p>
+        <input type="text"
+               id="layerSearchBox"
+               class="ctx-input"
+               style="width:100%; margin-bottom:8px; padding:6px 8px;"
+               placeholder="Search layer name..."
+               onkeyup="filterLayersList()">
+        <div id="fieldToggleList"></div>
+      </div>
+
+      <!-- Tab 3: Students -->
+      <div class="dock-content" id="dockTab_students" style="display:none;">
+        <p class="section-lbl">Select Students to Print</p>
+        <input type="text" id="stuSearchBox" class="ctx-input" style="width:100%; margin-bottom:8px; padding:6px;" placeholder="Search name or adm no..." onkeyup="filterStudioStudents()">
+        <div id="studioStuList"></div>
+      </div>
+    </aside>
+
+    <!-- 4. Center Canvas Area -->
+    <main class="canvas-viewport" onmousedown="if(event.target === this) clearSelection()">
+      <div class="zoom-wrapper" id="zoomWrapper">
+        <div id="multiPageContainer" style="display:flex; flex-direction:column; gap:26px; align-items:center;"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Floating Zoom Control -->
+  <div class="zoom-pill">
+    <button type="button" onclick="changeZoom(-0.1)">−</button>
+    <span id="zoomLabel">100%</span>
+    <button type="button" onclick="changeZoom(0.1)">+</button>
+  </div>
+
+  <!-- Safe JSON Stores -->
+  <script id="initTabJson" type="application/json"><%- JSON.stringify(initialTab || 'form').replace(/</g, '\\u003c') %></script>
+  <script id="studentsJson" type="application/json"><%- JSON.stringify(allStudents || []).replace(/</g, '\\u003c') %></script>
+  <script id="formBrandJson" type="application/json"><%- JSON.stringify(branding || {}).replace(/</g, '\\u003c') %></script>
+  <script id="idBrandJson" type="application/json"><%- JSON.stringify(idBranding || {}).replace(/</g, '\\u003c') %></script>
+  <script id="savedFormJson" type="application/json"><%- JSON.stringify(savedFormTpl || {}).replace(/</g, '\\u003c') %></script>
+  <script id="savedIdJson" type="application/json"><%- JSON.stringify(savedIdTpl || {}).replace(/</g, '\\u003c') %></script>
+
+  <script>
+    const IS_STUDENT_MODE = document.body.dataset.studentMode === 'true';
+    let CURRENT_MODE = JSON.parse(document.getElementById('initTabJson').textContent || '"form"');
+    const ALL_STUDENTS = JSON.parse(document.getElementById('studentsJson').textContent || '[]');
+    const FORM_BRAND = JSON.parse(document.getElementById('formBrandJson').textContent || '{}');
+    const ID_BRAND = JSON.parse(document.getElementById('idBrandJson').textContent || '{}');
+    const SAVED_FORM = JSON.parse(document.getElementById('savedFormJson').textContent || '{}');
+    const SAVED_ID = JSON.parse(document.getElementById('savedIdJson').textContent || '{}');
+
+    let FORM_HEADER = FORM_BRAND.headerUrl || '';
+    let FORM_FOOTER = FORM_BRAND.footerUrl || '';
+    let ID_HEADER = ID_BRAND.headerUrl || '';
+    let ID_FOOTER = ID_BRAND.footerUrl || '';
+
+    const SAMPLE_ST = ALL_STUDENTS[0] || {
+      admission_no: 'ADM-001', roll_no: '1', full_name: 'Muhammad Anas',
+      dob: '2010-05-15', father_name: 'Abdul Sathar', phone: '9876543210',
+      guardian_phone: '9876543211', aadhaar_no: '1234 5678 9012', photo_file: '',
+      address: 'Sample House, Post Office', place: 'Kottakkal', pin: '676503',
+      district: 'Malappuram', state: 'Kerala', school_class: '8th', madrasa_class: 'Class 7',
+      main_batch_name: 'Batch A', batch_name: 'Batch A', created_at: '2026-11-24'
+    };
+
+    const DEFAULT_FORM_ITEMS = [
+      { id: 'header_banner', page: 1, label: 'Header Banner', type: 'header', customText: 'STUDENT ADMISSION APPLICATION FORM', x: 25, y: 20, width: 744, height: 105, fontSize: 18, bold: true, align: 'center', border: false, borderWidth: 1, borderRadius: 0, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+      { id: 'form_subtitle', page: 1, label: 'Sub Heading', type: 'text', customText: 'Academic Year 2026 - 2027', x: 25, y: 132, width: 744, height: 30, fontSize: 13, bold: true, align: 'center', border: true, borderWidth: 1, borderRadius: 4, bgColor: '#f1f5f9', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+      { id: 'photo', page: 1, label: 'Student Photo', type: 'photo', x: 655, y: 175, width: 105, height: 125, fontSize: 12, align: 'center', border: true, borderWidth: 1.5, borderRadius: 6, bgColor: '#f8fafc', borderColor: '#64748b', visible: true },
+
+      { id: 'lbl_adm', page: 1, label: 'Heading: Adm No', type: 'text', customText: 'Admission No :', x: 25, y: 175, width: 120, height: 30, fontSize: 13, bold: true, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: '#f8fafc', textColor: '#334155', borderColor: '#cbd5e1', visible: true },
+      { id: 'val_adm', page: 1, label: 'Data: Adm No', fieldKey: 'admission_no', x: 145, y: 175, width: 180, height: 30, fontSize: 13, bold: true, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'lbl_roll', page: 1, label: 'Heading: Roll No', type: 'text', customText: 'Roll No :', x: 340, y: 175, width: 100, height: 30, fontSize: 13, bold: true, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: '#f8fafc', textColor: '#334155', borderColor: '#cbd5e1', visible: true },
+      { id: 'val_roll', page: 1, label: 'Data: Roll No', fieldKey: 'roll_no', x: 440, y: 175, width: 200, height: 30, fontSize: 13, bold: false, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'lbl_date', page: 1, label: 'Heading: Date', type: 'text', customText: 'Date :', x: 25, y: 212, width: 120, height: 30, fontSize: 13, bold: true, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: '#f8fafc', textColor: '#334155', borderColor: '#cbd5e1', visible: true },
+      { id: 'val_date', page: 1, label: 'Data: Date', fieldKey: 'created_at', x: 145, y: 212, width: 180, height: 30, fontSize: 13, bold: false, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'lbl_batch', page: 1, label: 'Heading: Batch', type: 'text', customText: 'Batch :', x: 340, y: 212, width: 100, height: 30, fontSize: 13, bold: true, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: '#f8fafc', textColor: '#334155', borderColor: '#cbd5e1', visible: true },
+      { id: 'val_batch', page: 1, label: 'Data: Batch', fieldKey: 'batch_name', x: 440, y: 212, width: 200, height: 30, fontSize: 13, bold: false, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'lbl_name', page: 1, label: 'Heading: Full Name', type: 'text', customText: 'Full Name :', x: 25, y: 250, width: 120, height: 32, fontSize: 13, bold: true, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: '#f8fafc', textColor: '#334155', borderColor: '#cbd5e1', visible: true },
+      { id: 'val_name', page: 1, label: 'Data: Full Name', fieldKey: 'full_name', x: 145, y: 250, width: 495, height: 32, fontSize: 14, bold: true, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'lbl_dob', page: 1, label: 'Heading: DOB', type: 'text', customText: 'Date of Birth :', x: 25, y: 292, width: 120, height: 30, fontSize: 13, bold: true, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: '#f8fafc', textColor: '#334155', borderColor: '#cbd5e1', visible: true },
+      { id: 'val_dob', page: 1, label: 'Data: DOB', fieldKey: 'dob', x: 145, y: 292, width: 240, height: 30, fontSize: 13, bold: false, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'lbl_aadhaar', page: 1, label: 'Heading: Aadhaar', type: 'text', customText: 'Aadhaar No :', x: 395, y: 292, width: 120, height: 30, fontSize: 13, bold: true, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: '#f8fafc', textColor: '#334155', borderColor: '#cbd5e1', visible: true },
+      { id: 'val_aadhaar', page: 1, label: 'Data: Aadhaar', fieldKey: 'aadhaar_no', x: 515, y: 292, width: 254, height: 30, fontSize: 13, bold: false, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'lbl_father', page: 1, label: "Heading: Father's Name", type: 'text', customText: "Father's Name :", x: 25, y: 330, width: 140, height: 30, fontSize: 13, bold: true, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: '#f8fafc', textColor: '#334155', borderColor: '#cbd5e1', visible: true },
+      { id: 'val_father', page: 1, label: "Data: Father's Name", fieldKey: 'father_name', x: 165, y: 330, width: 604, height: 30, fontSize: 13, bold: false, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'lbl_phone', page: 1, label: 'Heading: Phone', type: 'text', customText: 'Student Phone :', x: 25, y: 368, width: 140, height: 30, fontSize: 13, bold: true, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: '#f8fafc', textColor: '#334155', borderColor: '#cbd5e1', visible: true },
+      { id: 'val_phone', page: 1, label: 'Data: Phone', fieldKey: 'phone', x: 165, y: 368, width: 220, height: 30, fontSize: 13, bold: false, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'lbl_gphone', page: 1, label: 'Heading: Guardian Phone', type: 'text', customText: 'Guardian Phone :', x: 395, y: 368, width: 140, height: 30, fontSize: 13, bold: true, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: '#f8fafc', textColor: '#334155', borderColor: '#cbd5e1', visible: true },
+      { id: 'val_gphone', page: 1, label: 'Data: Guardian Phone', fieldKey: 'guardian_phone', x: 535, y: 368, width: 234, height: 30, fontSize: 13, bold: false, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'lbl_madrasa', page: 1, label: 'Heading: Madrasa Class', type: 'text', customText: 'Madrasa Class :', x: 25, y: 406, width: 140, height: 30, fontSize: 13, bold: true, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: '#f8fafc', textColor: '#334155', borderColor: '#cbd5e1', visible: true },
+      { id: 'val_madrasa', page: 1, label: 'Data: Madrasa Class', fieldKey: 'madrasa_class', x: 165, y: 406, width: 220, height: 30, fontSize: 13, bold: false, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'lbl_school', page: 1, label: 'Heading: School Class', type: 'text', customText: 'School Class :', x: 395, y: 406, width: 140, height: 30, fontSize: 13, bold: true, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: '#f8fafc', textColor: '#334155', borderColor: '#cbd5e1', visible: true },
+      { id: 'val_school', page: 1, label: 'Data: School Class', fieldKey: 'school_class', x: 535, y: 406, width: 234, height: 30, fontSize: 13, bold: false, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'lbl_address', page: 1, label: 'Heading: Address', type: 'text', customText: 'Full Address :', x: 25, y: 444, width: 140, height: 42, fontSize: 13, bold: true, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: '#f8fafc', textColor: '#334155', borderColor: '#cbd5e1', visible: true },
+      { id: 'val_address', page: 1, label: 'Data: Address', fieldKey: 'address', x: 165, y: 444, width: 604, height: 42, fontSize: 13, bold: false, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'lbl_place', page: 1, label: 'Heading: Place', type: 'text', customText: 'Place :', x: 25, y: 494, width: 140, height: 30, fontSize: 13, bold: true, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: '#f8fafc', textColor: '#334155', borderColor: '#cbd5e1', visible: true },
+      { id: 'val_place', page: 1, label: 'Data: Place', fieldKey: 'place', x: 165, y: 494, width: 220, height: 30, fontSize: 13, bold: false, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'lbl_pin', page: 1, label: 'Heading: PIN Code', type: 'text', customText: 'PIN Code :', x: 395, y: 494, width: 140, height: 30, fontSize: 13, bold: true, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: '#f8fafc', textColor: '#334155', borderColor: '#cbd5e1', visible: true },
+      { id: 'val_pin', page: 1, label: 'Data: PIN Code', fieldKey: 'pin', x: 535, y: 494, width: 234, height: 30, fontSize: 13, bold: false, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'lbl_dist', page: 1, label: 'Heading: District', type: 'text', customText: 'District :', x: 25, y: 532, width: 140, height: 30, fontSize: 13, bold: true, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: '#f8fafc', textColor: '#334155', borderColor: '#cbd5e1', visible: true },
+      { id: 'val_dist', page: 1, label: 'Data: District', fieldKey: 'district', x: 165, y: 532, width: 220, height: 30, fontSize: 13, bold: false, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'lbl_state', page: 1, label: 'Heading: State', type: 'text', customText: 'State :', x: 395, y: 532, width: 140, height: 30, fontSize: 13, bold: true, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: '#f8fafc', textColor: '#334155', borderColor: '#cbd5e1', visible: true },
+      { id: 'val_state', page: 1, label: 'Data: State', fieldKey: 'state', x: 535, y: 532, width: 234, height: 30, fontSize: 13, bold: false, align: 'left', border: true, borderWidth: 1, borderRadius: 3, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'sig_parent', page: 1, label: 'Parent Signature', type: 'sig', customText: 'Parent / Guardian Signature', x: 45, y: 880, width: 210, height: 35, fontSize: 13, bold: true, align: 'center', border: false, borderWidth: 1, borderRadius: 0, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#334155', visible: true },
+      { id: 'sig_auth', page: 1, label: 'Authorized Signature', type: 'sig', customText: 'Authorized Signature', x: 530, y: 880, width: 210, height: 35, fontSize: 13, bold: true, align: 'center', border: false, borderWidth: 1, borderRadius: 0, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#334155', visible: true },
+      { id: 'footer_banner', page: 1, label: 'Footer Banner', type: 'footer', customText: '', x: 25, y: 970, width: 744, height: 95, fontSize: 12, align: 'center', border: false, borderWidth: 1, borderRadius: 0, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true }
+    ];
+
+    const DEFAULT_ID_ITEMS = [
+      { id: 'id_header', page: 1, label: 'ID Header', type: 'header', customText: 'STUDENT IDENTITY CARD', x: 0, y: 0, width: 240, height: 52, fontSize: 11.5, bold: true, align: 'center', border: false, borderWidth: 1, borderRadius: 0, bgColor: '#1e3a8a', textColor: '#ffffff', borderColor: '#1e3a8a', visible: true },
+      { id: 'id_photo', page: 1, label: 'Student Photo', type: 'photo', x: 75, y: 60, width: 90, height: 95, fontSize: 11, align: 'center', border: true, borderWidth: 2, borderRadius: 10, bgColor: '#f8fafc', borderColor: '#94a3b8', visible: true },
+      { id: 'id_val_name', page: 1, label: 'Data: Full Name', fieldKey: 'full_name', x: 10, y: 162, width: 220, height: 22, fontSize: 13, bold: true, align: 'center', border: false, borderWidth: 1, borderRadius: 3, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'id_lbl_adm', page: 1, label: 'Heading: Adm No', type: 'text', customText: 'Adm No :', x: 18, y: 188, width: 75, height: 18, fontSize: 10.5, bold: true, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#475569', borderColor: '#cbd5e1', visible: true },
+      { id: 'id_val_adm', page: 1, label: 'Data: Adm No', fieldKey: 'admission_no', x: 95, y: 188, width: 130, height: 18, fontSize: 10.5, bold: true, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'id_lbl_roll', page: 1, label: 'Heading: Roll No', type: 'text', customText: 'Roll No :', x: 18, y: 206, width: 75, height: 18, fontSize: 10.5, bold: true, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#475569', borderColor: '#cbd5e1', visible: true },
+      { id: 'id_val_roll', page: 1, label: 'Data: Roll No', fieldKey: 'roll_no', x: 95, y: 206, width: 130, height: 18, fontSize: 10.5, bold: false, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'id_lbl_father', page: 1, label: 'Heading: Father', type: 'text', customText: 'Father :', x: 18, y: 224, width: 75, height: 18, fontSize: 10.5, bold: true, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#475569', borderColor: '#cbd5e1', visible: true },
+      { id: 'id_val_father', page: 1, label: 'Data: Father', fieldKey: 'father_name', x: 95, y: 224, width: 130, height: 18, fontSize: 10.5, bold: false, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'id_lbl_dob', page: 1, label: 'Heading: DOB', type: 'text', customText: 'DOB :', x: 18, y: 242, width: 75, height: 18, fontSize: 10.5, bold: true, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#475569', borderColor: '#cbd5e1', visible: true },
+      { id: 'id_val_dob', page: 1, label: 'Data: DOB', fieldKey: 'dob', x: 95, y: 242, width: 130, height: 18, fontSize: 10.5, bold: false, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'id_lbl_phone', page: 1, label: 'Heading: Phone', type: 'text', customText: 'Phone :', x: 18, y: 260, width: 75, height: 18, fontSize: 10.5, bold: true, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#475569', borderColor: '#cbd5e1', visible: true },
+      { id: 'id_val_phone', page: 1, label: 'Data: Phone', fieldKey: 'phone', x: 95, y: 260, width: 130, height: 18, fontSize: 10.5, bold: false, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: true },
+
+      { id: 'id_val_batch', page: 1, label: 'Data: Batch', fieldKey: 'main_batch_name', x: 18, y: 278, width: 204, height: 18, fontSize: 10.5, bold: false, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: false },
+      { id: 'id_val_gphone', page: 1, label: 'Data: Guardian Phone', fieldKey: 'guardian_phone', x: 18, y: 278, width: 204, height: 18, fontSize: 10.5, bold: false, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: false },
+      { id: 'id_val_aadhaar', page: 1, label: 'Data: Aadhaar No', fieldKey: 'aadhaar_no', x: 18, y: 278, width: 204, height: 18, fontSize: 10.5, bold: false, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: false },
+      { id: 'id_val_madrasa', page: 1, label: 'Data: Madrasa Class', fieldKey: 'madrasa_class', x: 18, y: 278, width: 204, height: 18, fontSize: 10.5, bold: false, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: false },
+      { id: 'id_val_school', page: 1, label: 'Data: School Class', fieldKey: 'school_class', x: 18, y: 278, width: 204, height: 18, fontSize: 10.5, bold: false, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: false },
+      { id: 'id_val_address', page: 1, label: 'Data: Full Address', fieldKey: 'address', x: 18, y: 278, width: 204, height: 24, fontSize: 10, bold: false, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: false },
+      { id: 'id_val_place', page: 1, label: 'Data: Place', fieldKey: 'place', x: 18, y: 278, width: 204, height: 18, fontSize: 10.5, bold: false, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: false },
+      { id: 'id_val_pin', page: 1, label: 'Data: PIN Code', fieldKey: 'pin', x: 18, y: 278, width: 204, height: 18, fontSize: 10.5, bold: false, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: false },
+      { id: 'id_val_district', page: 1, label: 'Data: District', fieldKey: 'district', x: 18, y: 278, width: 204, height: 18, fontSize: 10.5, bold: false, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: false },
+      { id: 'id_val_state', page: 1, label: 'Data: State', fieldKey: 'state', x: 18, y: 278, width: 204, height: 18, fontSize: 10.5, bold: false, align: 'left', border: false, borderWidth: 1, borderRadius: 2, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', visible: false },
+
+      { id: 'id_barcode', page: 1, label: 'Auto Barcode', type: 'barcode', x: 35, y: 290, width: 170, height: 36, fontSize: 10, align: 'center', border: false, borderWidth: 1, borderRadius: 0, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#0f172a', visible: true },
+      { id: 'id_footer', page: 1, label: 'ID Footer', type: 'footer', customText: 'Authorized Student ID', x: 0, y: 344, width: 240, height: 36, fontSize: 10, bold: true, align: 'center', border: false, borderWidth: 1, borderRadius: 0, bgColor: '#1e3a8a', textColor: '#ffffff', borderColor: '#1e3a8a', visible: true }
+    ];
+
+    let formState = {
+      items: (SAVED_FORM && Array.isArray(SAVED_FORM.items) && SAVED_FORM.items.length > 0) ? SAVED_FORM.items : JSON.parse(JSON.stringify(DEFAULT_FORM_ITEMS)),
+      totalPages: (SAVED_FORM && SAVED_FORM.totalPages) ? SAVED_FORM.totalPages : 1,
+      canvasW: 794,
+      canvasH: 1123
+    };
+
+    let idState = {
+      items: (SAVED_ID && Array.isArray(SAVED_ID.items) && SAVED_ID.items.length > 0) ? SAVED_ID.items : JSON.parse(JSON.stringify(DEFAULT_ID_ITEMS)),
+      totalPages: 1,
+      canvasW: (SAVED_ID && SAVED_ID.canvasW) ? SAVED_ID.canvasW : 240,
+      canvasH: (SAVED_ID && SAVED_ID.canvasH) ? SAVED_ID.canvasH : 380
+    };
+
+    let zoomLevel = 1;
+    let activePage = 1;
+    let selectedIds = [];
+    let undoStack = [];
+    let redoStack = [];
+
+    let interactionMode = null;
+    let resizeDir = '';
+    let activeResizeId = null;
+    let startMouseX = 0;
+    let startMouseY = 0;
+    let initBoxRect = {};
+    let hasChanged = false;
+    let draggedLayerIdx = null;
+    let isSavingLayout = false;
+
+    function getState() { return CURRENT_MODE === 'id' ? idState : formState; }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      populateStudentPicker();
+      switchStudioMode(CURRENT_MODE);
     });
 
-    const allStudents = aRows.map(r => {
-      const admNo = String(r.admission_no || '').trim();
-      const effectiveBatchId = (stuInfoMap[admNo] && stuInfoMap[admNo].batch_id) || String(r.batch_id || '').trim();
-      const effectiveRollNo = (stuInfoMap[admNo] && stuInfoMap[admNo].roll_no) || String(r.roll_no || '').trim();
-      const rawBatchIds = effectiveBatchId.split(',').map(id => id.trim()).filter(Boolean);
-      const batchNamesList = rawBatchIds.map(id => batchMap[id]).filter(Boolean);
-
-      return {
-        admission_no: admNo,
-        roll_no: effectiveRollNo,
-        full_name: r.full_name,
-        dob: r.dob || '',
-        father_name: r.father_name || '',
-        phone: r.phone || '',
-        guardian_phone: r.guardian_phone || '',
-        aadhaar_no: r.aadhaar_no || '',
-        aadhaar_file: r.aadhaar_file || '',
-        photo_file: r.photo_file || '',
-        address: r.address || '',
-        place: r.place || '',
-        pin: r.pin || '',
-        district: r.district || '',
-        state: r.state || '',
-        is_muthallim: r.is_muthallim || 'no',
-        prev_institution: r.prev_institution || '',
-        prev_place: r.prev_place || '',
-        school_class: '',
-        madrasa_class: '',
-        batch_id: effectiveBatchId,
-        batch_name: batchNamesList.join(', ') || 'No Batch',
-        status: (r.status || 'pending').trim().toLowerCase()
-      };
-    }).reverse();
-
-    const onlineApplications = oRows.map((r, i) => ({
-      app_id: String(r.app_id || `ROW-${i + 1}`).trim(),
-      full_name: r.full_name,
-      dob: r.dob || '',
-      father_name: r.father_name || '',
-      phone: r.phone || '',
-      guardian_phone: r.guardian_phone || '',
-      aadhaar_no: r.aadhaar_no || '',
-      aadhaar_file: r.aadhaar_file || '',
-      photo_file: r.photo_file || '',
-      address: r.address || '',
-      place: r.place || '',
-      pin: r.pin || '',
-      district: r.district || '',
-      state: r.state || '',
-      is_muthallim: r.is_muthallim || 'no',
-      prev_institution: r.prev_institution || '',
-      prev_place: r.prev_place || '',
-      school_class: r.school_class || '',
-      madrasa_class: r.madrasa_class || '',
-      created_at: r.created_at || ''
-    })).reverse();
-
-    let savedFormTpl = {};
-    if (cfgRows.length > 0 && cfgRows[0].config_json) {
-      try { savedFormTpl = JSON.parse(cfgRows[0].config_json); } catch (e) {}
+    function switchLeftTab(tabName, btnEl) {
+      document.querySelectorAll('.dock-tab').forEach(b => b.classList.remove('active'));
+      if (btnEl) btnEl.classList.add('active');
+      document.getElementById('dockTab_elements').style.display = tabName === 'elements' ? 'block' : 'none';
+      document.getElementById('dockTab_layers').style.display = tabName === 'layers' ? 'block' : 'none';
+      document.getElementById('dockTab_students').style.display = tabName === 'students' ? 'block' : 'none';
     }
 
-    res.render('admission', { batches, allStudents, onlineApplications, nextAdmissionNo, branding, savedFormTpl });
-  } catch (err) {
-    res.status(500).send("Database Error: " + err.message);
-  }
-});
-
-// Add New Admission (Saves Photo & Aadhaar in TiDB)
-router.post('/api/admissions', requireAuth, checkAdmission, admUploads, async (req, res) => {
-  try {
-    const {
-      full_name, dob, father_name, phone, guardian_phone, aadhaar_no,
-      address, place, pin, district, state, is_muthallim, prev_institution, prev_place,
-      password, status
-    } = req.body;
-
-    if (!full_name || !dob) return res.status(400).json({ success: false, error: 'Full Name and Date of Birth are required!' });
-
-    const permanentAdmNo = await generateNextAdmissionNo();
-    const rawPass = password ? String(password).trim() : permanentAdmNo;
-    const hashedPassword = await hashPassword(rawPass);
-
-    const photoPath = fileToBase64(req.files?.photo?.[0]);
-    const aadhaarPath = fileToBase64(req.files?.aadhaar_doc?.[0]);
-
-    await pool.query(
-      `INSERT INTO admissions (admission_no, roll_no, full_name, dob, father_name, address, place, pin, district, state, is_muthallim, prev_institution, prev_place, aadhaar_no, aadhaar_file, photo_file, phone, guardian_phone, batch_id, password, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        permanentAdmNo, '', full_name.trim(), String(dob).trim(), father_name ? father_name.trim() : '',
-        address ? address.trim() : '', place ? place.trim() : '', pin ? String(pin).trim() : '',
-        district ? district.trim() : '', state ? state.trim() : '', is_muthallim === 'yes' ? 'yes' : 'no',
-        (is_muthallim === 'yes' && prev_institution) ? prev_institution.trim() : '',
-        (is_muthallim === 'yes' && prev_place) ? prev_place.trim() : '',
-        aadhaar_no ? String(aadhaar_no).trim() : '', aadhaarPath, photoPath,
-        phone ? String(phone).trim() : '', guardian_phone ? String(guardian_phone).trim() : '',
-        '', hashedPassword, status === 'draft' ? 'draft' : 'pending',
-        new Date().toISOString().split('T')[0]
-      ]
-    );
-
-    res.json({ success: true, admission_no: permanentAdmNo });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// Edit Admission (Saves Photo & Aadhaar in TiDB)
-router.put('/api/admissions/:admNo', requireAuth, checkAdmission, admUploads, async (req, res) => {
-  try {
-    const targetAdmNo = String(req.params.admNo).trim();
-    const {
-      full_name, dob, father_name, phone, guardian_phone, aadhaar_no,
-      address, place, pin, district, state, is_muthallim, prev_institution, prev_place,
-      password, status
-    } = req.body;
-
-    const [aRows] = await pool.query('SELECT * FROM admissions WHERE admission_no = ?', [targetAdmNo]);
-    if (aRows.length === 0) return res.status(404).json({ success: false, error: 'Admission record not found!' });
-    const admRow = aRows[0];
-
-    const photoPath = req.files?.photo?.[0] ? fileToBase64(req.files.photo[0]) : admRow.photo_file;
-    const aadhaarPath = req.files?.aadhaar_doc?.[0] ? fileToBase64(req.files.aadhaar_doc[0]) : admRow.aadhaar_file;
-    const newPassword = (password && password.trim() !== '') ? await hashPassword(password) : admRow.password;
-    const finalStatus = status || admRow.status;
-
-    await pool.query(
-      `UPDATE admissions SET full_name=?, dob=?, father_name=?, phone=?, guardian_phone=?, aadhaar_no=?,
-       address=?, place=?, pin=?, district=?, state=?, is_muthallim=?, prev_institution=?, prev_place=?,
-       password=?, status=?, photo_file=?, aadhaar_file=? WHERE admission_no=?`,
-      [
-        full_name.trim(), String(dob).trim(), father_name ? father_name.trim() : '',
-        phone ? String(phone).trim() : '', guardian_phone ? String(guardian_phone).trim() : '',
-        aadhaar_no ? String(aadhaar_no).trim() : '', address ? address.trim() : '',
-        place ? place.trim() : '', pin ? String(pin).trim() : '', district ? district.trim() : '',
-        state ? state.trim() : '', is_muthallim === 'yes' ? 'yes' : 'no',
-        (is_muthallim === 'yes' && prev_institution) ? prev_institution.trim() : '',
-        (is_muthallim === 'yes' && prev_place) ? prev_place.trim() : '',
-        newPassword, finalStatus, photoPath || '', aadhaarPath || '', targetAdmNo
-      ]
-    );
-
-    if (finalStatus === 'active') {
-      await pool.query(
-        'UPDATE students SET full_name=?, dob=?, phone=?, password=? WHERE admission_no=?',
-        [full_name.trim(), String(dob).trim(), phone ? String(phone).trim() : '', newPassword, targetAdmNo]
-      );
+    function changeZoom(delta) {
+      if (IS_STUDENT_MODE) return;
+      zoomLevel = Math.max(0.5, Math.min(1.6, +(zoomLevel + delta).toFixed(1)));
+      document.getElementById('zoomWrapper').style.transform = `scale(${zoomLevel})`;
+      document.getElementById('zoomLabel').innerText = Math.round(zoomLevel * 100) + '%';
     }
 
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
+    function switchStudioMode(mode) {
+      if (isSavingLayout) return;
+      CURRENT_MODE = mode;
+      const tabForm = document.getElementById('tabFormStudio');
+      const tabId = document.getElementById('tabIdStudio');
+      if (tabForm) tabForm.classList.toggle('active', mode === 'form');
+      if (tabId) tabId.classList.toggle('active', mode === 'id');
 
-// Change Admission Status
-router.put('/api/admissions/:admNo/status', requireAuth, checkAdmission, async (req, res) => {
-  try {
-    const targetAdmNo = String(req.params.admNo).trim();
-    const status = String(req.body.status || '').trim().toLowerCase();
+      const btnAddPg = document.getElementById('btnAddPage');
+      if (btnAddPg) btnAddPg.style.display = mode === 'form' ? 'inline-flex' : 'none';
 
-    const [aRows] = await pool.query('SELECT * FROM admissions WHERE admission_no = ?', [targetAdmNo]);
-    if (aRows.length === 0) return res.status(404).json({ success: false, error: 'Admission record not found!' });
-    const admRow = aRows[0];
+      document.getElementById('idCardSizeBox').style.display = mode === 'id' ? 'block' : 'none';
+      document.getElementById('tabBtnStudents').style.display = mode === 'id' ? 'block' : 'none';
 
-    if (status === 'active') {
-      const [sRows] = await pool.query('SELECT * FROM students WHERE admission_no = ?', [targetAdmNo]);
-      const existingStu = sRows[0];
-
-      const effectiveBatchId = (existingStu ? existingStu.batch_id : '') || admRow.batch_id || '';
-      const effectiveRollNo = (existingStu ? existingStu.roll_no : '') || admRow.roll_no || '';
-      const defaultPass = admRow.password || await hashPassword(targetAdmNo);
-
-      await pool.query(
-        'UPDATE admissions SET status = "active", batch_id = ?, roll_no = ? WHERE admission_no = ?',
-        [effectiveBatchId, effectiveRollNo, targetAdmNo]
-      );
-
-      if (existingStu) {
-        await pool.query(
-          'UPDATE students SET status = "active", full_name = ?, roll_no = ?, dob = ?, phone = ?, batch_id = ?, password = ? WHERE admission_no = ?',
-          [admRow.full_name, effectiveRollNo, admRow.dob || '', admRow.phone || '', effectiveBatchId, defaultPass, targetAdmNo]
-        );
+      if (mode === 'form') {
+        zoomLevel = 0.8;
+        const firstTab = document.querySelector('.dock-tab');
+        if (firstTab) switchLeftTab('elements', firstTab);
       } else {
-        await pool.query(
-          'INSERT INTO students (id, admission_no, roll_no, full_name, dob, phone, batch_id, password, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, "active")',
-          [Date.now().toString(), targetAdmNo, effectiveRollNo, admRow.full_name, admRow.dob || '', admRow.phone || '', effectiveBatchId, defaultPass]
-        );
+        zoomLevel = 1.1;
+        document.getElementById('idCanvasW').value = idState.canvasW;
+        document.getElementById('idCanvasH').value = idState.canvasH;
       }
-    } else {
-      const finalSt = status === 'completed' ? 'completed' : 'pending';
-      await pool.query('UPDATE admissions SET status = ? WHERE admission_no = ?', [finalSt, targetAdmNo]);
-      await pool.query('DELETE FROM students WHERE admission_no = ?', [targetAdmNo]);
+
+      if (!IS_STUDENT_MODE) {
+        document.getElementById('zoomWrapper').style.transform = `scale(${zoomLevel})`;
+        document.getElementById('zoomLabel').innerText = Math.round(zoomLevel * 100) + '%';
+      } else {
+        document.getElementById('zoomWrapper').style.transform = 'scale(1)';
+      }
+
+      activePage = 1;
+      selectedIds = [];
+      undoStack = [];
+      redoStack = [];
+      commitHistory();
+      renderPalette();
+      renderAllPages();
+      updateInspector();
     }
 
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
+    function populateStudentPicker() {
+      const box = document.getElementById('studioStuList');
+      const params = new URLSearchParams(window.location.search);
+      const preAdms = (params.get('adms') || '').split(',').map(a => a.trim()).filter(Boolean);
 
-// Delete Admission
-router.delete('/api/admissions/:admNo', requireAuth, checkAdmission, async (req, res) => {
-  try {
-    const targetAdmNo = String(req.params.admNo).trim();
-    await pool.query('DELETE FROM admissions WHERE admission_no = ?', [targetAdmNo]);
-    await pool.query('DELETE FROM students WHERE admission_no = ?', [targetAdmNo]);
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
+      box.innerHTML = ALL_STUDENTS.map((s, idx) => {
+        const isChecked = IS_STUDENT_MODE ? (idx === 0) : (preAdms.length > 0 ? preAdms.includes(s.admission_no) : idx === 0);
+        return `
+          <label class="layer-item stu-pick-row" data-search="${(s.full_name + ' ' + s.admission_no).toLowerCase()}">
+            <span style="display:flex; align-items:center; gap:6px;">
+              <input type="checkbox" class="studio-stu-chk" value="${idx}" ${isChecked ? 'checked' : ''} onchange="renderAllPages()">
+              <span><strong>${s.full_name}</strong><br><small style="color:var(--text-muted)">${s.admission_no}</small></span>
+            </span>
+          </label>`;
+      }).join('');
+    }
 
-// Visual Design Studio (Form & ID Card)
-async function renderUnifiedStudio(req, res, initialTab = 'form') {
-  try {
-    const [[aRows], [bRows], [cfgRows], branding, idBranding] = await Promise.all([
-      pool.query('SELECT * FROM admissions WHERE TRIM(full_name) != ""'),
-      pool.query('SELECT * FROM batches'),
-      pool.query('SELECT config_key, config_json FROM app_configs WHERE config_key IN ("form_config", "id_config")'),
-      getDbBranding('form_branding', getBrandingUrls),
-      getDbBranding('id_branding', getIdBrandingUrls)
-    ]);
+    function filterStudioStudents() {
+      const q = document.getElementById('stuSearchBox').value.toLowerCase().trim();
+      document.querySelectorAll('.stu-pick-row').forEach(row => {
+        row.style.display = row.dataset.search.includes(q) ? 'flex' : 'none';
+      });
+    }
 
-    const batchMap = {};
-    const batches = bRows.map(r => {
-      batchMap[r.id] = r.name;
-      return { id: r.id, name: r.name };
-    }).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    function getCheckedStudents() {
+      if (IS_STUDENT_MODE) {
+        return ALL_STUDENTS.length > 0 ? [ALL_STUDENTS[0]] : [SAMPLE_ST];
+      }
+      const checked = Array.from(document.querySelectorAll('.studio-stu-chk:checked')).map(c => ALL_STUDENTS[Number(c.value)]).filter(Boolean);
+      return checked.length > 0 ? checked : [SAMPLE_ST];
+    }
 
-    let allStudents = aRows.map(r => {
-      const rawBatchIds = String(r.batch_id || '').split(',').map(id => id.trim()).filter(Boolean);
-      const batchNamesList = rawBatchIds.map(id => batchMap[id]).filter(Boolean);
-      return {
-        admission_no: String(r.admission_no || '').trim(),
-        roll_no: r.roll_no || '',
-        full_name: r.full_name,
-        dob: r.dob || '',
-        father_name: r.father_name || '',
-        phone: r.phone || '',
-        guardian_phone: r.guardian_phone || '',
-        aadhaar_no: r.aadhaar_no || '',
-        photo_file: r.photo_file || '',
-        address: r.address || '',
-        place: r.place || '',
-        pin: r.pin || '',
-        district: r.district || '',
-        state: r.state || '',
-        school_class: '',
-        madrasa_class: '',
-        batch_id: r.batch_id || '',
-        main_batch_name: batchNamesList[0] || 'No Batch',
-        batch_name: batchNamesList.join(', ') || 'No Batch',
-        created_at: r.created_at || new Date().toISOString().split('T')[0],
-        status: (r.status || 'pending').trim().toLowerCase()
+    function setIdCardDimensions(w, h) {
+      commitHistory();
+      idState.canvasW = w;
+      idState.canvasH = h;
+      document.getElementById('idCanvasW').value = w;
+      document.getElementById('idCanvasH').value = h;
+      renderAllPages();
+    }
+
+    function updateIdCanvasSize() {
+      commitHistory();
+      idState.canvasW = parseInt(document.getElementById('idCanvasW').value) || 240;
+      idState.canvasH = parseInt(document.getElementById('idCanvasH').value) || 380;
+      renderAllPages();
+    }
+
+    function commitHistory() {
+      const st = getState();
+      const snap = JSON.stringify(st);
+      if (undoStack.length === 0 || undoStack[undoStack.length - 1] !== snap) {
+        undoStack.push(snap);
+        if (undoStack.length > 50) undoStack.shift();
+        redoStack = [];
+      }
+      const btnU = document.getElementById('btnUndo');
+      const btnR = document.getElementById('btnRedo');
+      if (btnU) btnU.disabled = undoStack.length <= 1;
+      if (btnR) btnR.disabled = redoStack.length === 0;
+    }
+
+    function undoAction() {
+      if (undoStack.length <= 1) return;
+      redoStack.push(undoStack.pop());
+      const prev = JSON.parse(undoStack[undoStack.length - 1]);
+      if (CURRENT_MODE === 'id') idState = prev; else formState = prev;
+      renderPalette(); renderAllPages(); updateInspector();
+      document.getElementById('btnUndo').disabled = undoStack.length <= 1;
+      document.getElementById('btnRedo').disabled = redoStack.length === 0;
+    }
+
+    function redoAction() {
+      if (redoStack.length === 0) return;
+      const next = redoStack.pop();
+      undoStack.push(next);
+      const state = JSON.parse(next);
+      if (CURRENT_MODE === 'id') idState = state; else formState = state;
+      renderPalette(); renderAllPages(); updateInspector();
+      document.getElementById('btnUndo').disabled = undoStack.length <= 1;
+      document.getElementById('btnRedo').disabled = redoStack.length === 0;
+    }
+
+    // Filter Layers by Search Input
+    function filterLayersList() {
+      const q = (document.getElementById('layerSearchBox')?.value || '').toLowerCase().trim();
+      document.querySelectorAll('#fieldToggleList .layer-item').forEach(el => {
+        const name = (el.dataset.layerName || '').toLowerCase();
+        el.style.display = name.includes(q) ? 'flex' : 'none';
+      });
+    }
+
+    function renderPalette() {
+      const st = getState();
+      const list = document.getElementById('fieldToggleList');
+      const revList = st.items.map((item, origIdx) => ({ item, origIdx })).reverse();
+
+      list.innerHTML = revList.map(({ item, origIdx }) => {
+        const isSel = selectedIds.includes(item.id);
+        return `
+          <div class="layer-item ${isSel ? 'selected' : ''}"
+               data-layer-name="${item.label}"
+               draggable="true"
+               ondragstart="onLayerDragStart(event, ${origIdx})"
+               ondragover="onLayerDragOver(event)"
+               ondragleave="onLayerDragLeave(event)"
+               ondrop="onLayerDrop(event, ${origIdx})"
+               onclick="handleSelect('${item.id}', event.shiftKey)">
+            <span style="display:flex; align-items:center; overflow:hidden;">
+              <span class="layer-drag-grip">☰</span>
+              <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${item.label}</span>
+            </span>
+            <input type="checkbox" ${item.visible ? 'checked' : ''} onclick="event.stopPropagation()" onchange="toggleVis('${item.id}', this.checked)">
+          </div>`;
+      }).join('');
+
+      filterLayersList();
+    }
+
+    function onLayerDragStart(e, origIdx) {
+      draggedLayerIdx = origIdx;
+      e.dataTransfer.effectAllowed = 'move';
+    }
+    function onLayerDragOver(e) {
+      e.preventDefault();
+      e.currentTarget.classList.add('drag-over-top');
+    }
+    function onLayerDragLeave(e) {
+      e.currentTarget.classList.remove('drag-over-top');
+    }
+    function onLayerDrop(e, targetOrigIdx) {
+      e.preventDefault();
+      e.currentTarget.classList.remove('drag-over-top');
+      if (draggedLayerIdx === null || draggedLayerIdx === targetOrigIdx) return;
+
+      const st = getState();
+      commitHistory();
+      const [movedItem] = st.items.splice(draggedLayerIdx, 1);
+      st.items.splice(targetOrigIdx, 0, movedItem);
+      draggedLayerIdx = null;
+      renderPalette();
+      renderAllPages();
+    }
+
+    function toggleVis(id, vis) {
+      const it = getState().items.find(x => x.id === id);
+      if (it) { commitHistory(); it.visible = vis; renderAllPages(); }
+    }
+
+    function addNewPage() {
+      if (CURRENT_MODE !== 'form') return;
+      commitHistory();
+      formState.totalPages++;
+      activePage = formState.totalPages;
+      renderAllPages();
+    }
+
+    function deletePage(pgNum) {
+      if (formState.totalPages <= 1) return;
+      commitHistory();
+      formState.items = formState.items.filter(it => (it.page || 1) !== pgNum);
+      formState.items.forEach(it => { if ((it.page || 1) > pgNum) it.page--; });
+      formState.totalPages--;
+      activePage = Math.min(activePage, formState.totalPages);
+      renderPalette(); renderAllPages();
+    }
+
+    function alignSelectedBoxes(mode) {
+      const st = getState();
+      const sel = st.items.filter(it => selectedIds.includes(it.id) && it.visible);
+      if (sel.length < 2) return;
+      commitHistory();
+
+      if (mode === 'left') { const m = Math.min(...sel.map(i => i.x)); sel.forEach(i => i.x = m); }
+      else if (mode === 'right') { const m = Math.max(...sel.map(i => i.x + i.width)); sel.forEach(i => i.x = Math.max(0, m - i.width)); }
+      else if (mode === 'centerX') { const avg = sel.reduce((s, i) => s + (i.x + i.width / 2), 0) / sel.length; sel.forEach(i => i.x = Math.round(Math.max(0, avg - i.width / 2))); }
+      else if (mode === 'top') { const m = Math.min(...sel.map(i => i.y)); sel.forEach(i => i.y = m); }
+      else if (mode === 'middleY') { const avg = sel.reduce((s, i) => s + (i.y + (i.height || 25) / 2), 0) / sel.length; sel.forEach(i => i.y = Math.round(Math.max(0, avg - (i.height || 25) / 2))); }
+      renderAllPages();
+    }
+
+    // Trigger Custom Image / Logo / Seal File Picker
+    function triggerCustomImageUpload() {
+      const inp = document.getElementById('customImgFileInput');
+      if (inp) {
+        inp.value = '';
+        inp.click();
+      }
+    }
+
+    // Convert uploaded image to compressed DataURL so it saves cleanly in JSON & prints everywhere
+    function handleCustomImageUpload(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const maxDim = 480;
+          let w = img.width;
+          let h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w > h) {
+              h = Math.round((h * maxDim) / w);
+              w = maxDim;
+            } else {
+              w = Math.round((w * maxDim) / h);
+              h = maxDim;
+            }
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+
+          // Preserve transparency if PNG/WebP, else JPEG
+          const isPng = file.type === 'image/png' || file.type === 'image/webp';
+          const dataUrl = isPng ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.85);
+
+          const st = getState();
+          commitHistory();
+          const uid = 'custom_img_' + Date.now();
+          const boxW = Math.min(110, st.canvasW - 40);
+          const boxH = Math.max(24, Math.round((h / w) * boxW));
+
+          st.items.push({
+            id: uid,
+            page: activePage,
+            isCustom: true,
+            label: `Image: ${file.name.slice(0, 14)}`,
+            type: 'custom_image',
+            imageUrl: dataUrl,
+            x: 40,
+            y: 120,
+            width: boxW,
+            height: boxH,
+            border: false,
+            borderWidth: 1,
+            borderRadius: 0,
+            bgColor: 'transparent',
+            borderColor: '#cbd5e1',
+            visible: true
+          });
+
+          selectedIds = [uid];
+          renderPalette();
+          renderAllPages();
+          updateInspector();
+        };
+        img.src = e.target.result;
       };
-    }).reverse();
-
-    const isStudentView = Boolean(!req.session?.user && req.session?.student);
-    if (isStudentView) {
-      const myAdmNo = String(req.session.student.admission_no || '').trim().toLowerCase();
-      allStudents = allStudents.filter(s => s.admission_no.toLowerCase() === myAdmNo);
+      reader.readAsDataURL(file);
     }
 
-    let savedFormTpl = {};
-    let savedIdTpl = {};
-    cfgRows.forEach(c => {
-      try {
-        if (c.config_key === 'form_config' && c.config_json) savedFormTpl = JSON.parse(c.config_json);
-        if (c.config_key === 'id_config' && c.config_json) savedIdTpl = JSON.parse(c.config_json);
-      } catch (e) {}
+    function addCustomShape(shapeType) {
+      const st = getState();
+      commitHistory();
+      const uid = 'custom_' + Date.now();
+      let item = { id: uid, page: activePage, isCustom: true, x: 40, y: 120, visible: true };
+
+      if (shapeType === 'rect') item = { ...item, label: 'Box', type: 'rect', width: 150, height: 60, border: true, borderWidth: 2, borderRadius: 6, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#334155', fontSize: 12, fontFamily: 'inherit', align: 'left' };
+      else if (shapeType === 'circle') item = { ...item, label: 'Circle', type: 'circle', width: 80, height: 80, border: true, borderWidth: 2, borderRadius: 100, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#1e3a8a', fontSize: 12, fontFamily: 'inherit', align: 'center' };
+      else if (shapeType === 'line') item = { ...item, label: 'Line', type: 'line', width: Math.min(200, st.canvasW - 40), height: 2, border: false, borderWidth: 2, borderRadius: 0, bgColor: '#334155', textColor: '#0f172a', borderColor: '#334155', fontSize: 12, fontFamily: 'inherit', align: 'left' };
+      else item = { ...item, label: 'Heading / Text', type: 'text', customText: 'Heading Text', width: 160, height: 26, border: false, borderWidth: 1, borderRadius: 0, bgColor: 'transparent', textColor: '#0f172a', borderColor: '#cbd5e1', fontSize: 12, fontFamily: 'inherit', bold: true, align: 'left' };
+
+      st.items.push(item);
+      selectedIds = [uid];
+      renderPalette(); renderAllPages(); updateInspector();
+    }
+
+    function deleteSelectedCustom() {
+      const st = getState();
+      if (!st.items.some(it => selectedIds.includes(it.id) && it.isCustom)) return;
+      commitHistory();
+      st.items = st.items.filter(it => !(selectedIds.includes(it.id) && it.isCustom));
+      selectedIds = [];
+      renderPalette(); renderAllPages(); updateInspector();
+    }
+
+    function selectAllBoxes() {
+      const st = getState();
+      selectedIds = st.items.filter(it => it.visible && (it.page || 1) === activePage).map(it => it.id);
+      renderPalette(); renderAllPages(); updateInspector();
+    }
+
+    function clearSelection() {
+      selectedIds = [];
+      renderPalette(); renderAllPages(); updateInspector();
+    }
+
+    function renderAllPages() {
+      const st = getState();
+      const container = document.getElementById('multiPageContainer');
+      const previewStudent = getCheckedStudents()[0] || SAMPLE_ST;
+      const hdrUrl = CURRENT_MODE === 'id' ? ID_HEADER : FORM_HEADER;
+      const ftrUrl = CURRENT_MODE === 'id' ? ID_FOOTER : FORM_FOOTER;
+
+      let html = '';
+      for (let p = 1; p <= st.totalPages; p++) {
+        const pageItems = st.items.filter(it => it.visible && (it.page || 1) === p);
+        const innerHtml = pageItems.map((it, idx) => buildBoxHtml(it, idx + 1, previewStudent, hdrUrl, ftrUrl)).join('');
+
+        html += `
+          <div>
+            <div class="page-chip-bar" style="width:${st.canvasW}px;">
+              <span>${CURRENT_MODE === 'id' ? 'ID Card Canvas' : `Page ${p} of ${st.totalPages}`}</span>
+              ${(CURRENT_MODE === 'form' && st.totalPages > 1) ? `<button type="button" class="ctx-mini-btn" style="color:#dc2626;" onclick="deletePage(${p})">Remove Page</button>` : ''}
+            </div>
+            <div class="design-sheet ${(!IS_STUDENT_MODE && activePage === p) ? 'active-sheet' : ''}"
+                 style="width:${st.canvasW}px; height:${st.canvasH}px;"
+                 onmousedown="if(event.target === this) { activePage = ${p}; clearSelection(); }">
+              ${innerHtml}
+            </div>
+          </div>`;
+      }
+      container.innerHTML = html;
+
+      if (typeof JsBarcode !== 'undefined') {
+        container.querySelectorAll('.studio-barcode-svg').forEach(svg => {
+          const code = svg.getAttribute('data-code') || 'ADM-001';
+          try { JsBarcode(svg, code, { format: 'CODE128', width: 1.3, height: 24, displayValue: true, fontSize: 9, margin: 0, background: 'transparent' }); } catch (e) {}
+        });
+      }
+    }
+
+    function buildBoxHtml(it, zIdx, studentData, hdrUrl, ftrUrl) {
+      const isSel = !IS_STUDENT_MODE && selectedIds.includes(it.id);
+      const bCol = it.borderColor || '#cbd5e1';
+      const bWidth = it.borderWidth || 1;
+      const bgCol = it.bgColor || 'transparent';
+      const txtCol = it.textColor || '#0f172a';
+      const fFamily = it.fontFamily || 'inherit';
+      const borderCss = it.border ? `${bWidth}px solid ${bCol}` : 'none';
+      const rad = it.type === 'circle' ? '50%' : `${it.borderRadius || 0}px`;
+      const weight = it.bold ? '700' : '500';
+      let content = '';
+
+      if (it.type === 'header') {
+        content = hdrUrl
+          ? `<img src="${hdrUrl}" crossorigin="anonymous" class="banner-fit" style="border-radius:${rad};">`
+          : `<div style="font-family:${fFamily}; font-weight:800; font-size:${it.fontSize}px; text-align:${it.align}; color:${txtCol}; padding:6px;">${it.customText}</div>`;
+      } else if (it.type === 'footer') {
+        content = ftrUrl
+          ? `<img src="${ftrUrl}" crossorigin="anonymous" class="banner-fit" style="border-radius:${rad};">`
+          : `<div style="font-family:${fFamily}; font-weight:600; font-size:${it.fontSize}px; text-align:${it.align}; color:${txtCol}; padding:4px;">${it.customText}</div>`;
+      } else if (it.type === 'custom_image') {
+        content = it.imageUrl
+          ? `<img src="${it.imageUrl}" crossorigin="anonymous" class="banner-fit" style="border-radius:${rad};">`
+          : '';
+      } else if (it.type === 'photo') {
+        content = `<div class="photo-placeholder" style="border-radius:${rad};">
+          ${studentData.photo_file ? `<img src="${studentData.photo_file}" crossorigin="anonymous">` : 'Photo'}
+        </div>`;
+      } else if (it.type === 'barcode') {
+        content = `<div style="text-align:${it.align};"><svg class="studio-barcode-svg" data-code="${studentData.admission_no || 'ADM-001'}"></svg></div>`;
+      } else if (it.type === 'sig') {
+        content = `<div style="font-family:${fFamily}; border-top:${bWidth}px solid ${bCol}; padding-top:4px; font-weight:${weight}; font-size:${it.fontSize}px; text-align:${it.align}; color:${txtCol};">${it.customText}</div>`;
+      } else if (it.type === 'text') {
+        content = `<div style="font-family:${fFamily}; font-weight:${weight}; font-size:${it.fontSize}px; text-align:${it.align}; color:${txtCol};">${it.customText}</div>`;
+      } else if (it.type === 'rect' || it.type === 'circle') {
+        content = '';
+      } else if (it.type === 'line') {
+        content = `<div style="width:100%; height:100%; background:${bCol};"></div>`;
+      } else {
+        const val = studentData[it.fieldKey] || '-';
+        content = `<div style="font-family:${fFamily}; font-size:${it.fontSize}px; text-align:${it.align}; font-weight:${weight}; color:${txtCol}; line-height:1.25;">${val}</div>`;
+      }
+
+      const padCss = ['line', 'rect', 'circle', 'photo', 'header', 'footer', 'custom_image'].includes(it.type) ? 'padding:0;' : 'padding:3px 5px;';
+
+      const handlesHtml = (isSel && selectedIds.length === 1) ? `
+        <div class="resize-handle rh-nw" onmousedown="startResize(event, '${it.id}', 'nw')"></div>
+        <div class="resize-handle rh-n"  onmousedown="startResize(event, '${it.id}', 'n')"></div>
+        <div class="resize-handle rh-ne" onmousedown="startResize(event, '${it.id}', 'ne')"></div>
+        <div class="resize-handle rh-e"  onmousedown="startResize(event, '${it.id}', 'e')"></div>
+        <div class="resize-handle rh-se" onmousedown="startResize(event, '${it.id}', 'se')"></div>
+        <div class="resize-handle rh-s"  onmousedown="startResize(event, '${it.id}', 's')"></div>
+        <div class="resize-handle rh-sw" onmousedown="startResize(event, '${it.id}', 'sw')"></div>
+        <div class="resize-handle rh-w"  onmousedown="startResize(event, '${it.id}', 'w')"></div>
+      ` : '';
+
+      return `
+        <div class="drag-el ${isSel ? 'selected' : ''}"
+             id="box_${it.id}"
+             onmousedown="startDrag(event, '${it.id}')"
+             style="left:${it.x}px; top:${it.y}px; width:${it.width}px; height:${it.height}px; z-index:${zIdx}; background:${bgCol}; border:${borderCss}; border-radius:${rad}; ${padCss}">
+          ${content}
+          ${handlesHtml}
+        </div>`;
+    }
+
+    function handleSelect(id, isShift) {
+      if (isShift) selectedIds = selectedIds.includes(id) ? selectedIds.filter(x => x !== id) : [...selectedIds, id];
+      else selectedIds = [id];
+      renderPalette(); renderAllPages(); updateInspector();
+    }
+
+    function updateInspector() {
+      const st = getState();
+      const count = selectedIds.length;
+      const toolsEl = document.getElementById('activeItemTools');
+      const badgeEl = document.getElementById('selBoxName');
+
+      if (count === 0) {
+        badgeEl.innerText = 'Click any item to select & drag edges to resize';
+        toolsEl.style.display = 'none';
+        return;
+      }
+
+      toolsEl.style.display = 'flex';
+      document.getElementById('ctxMultiAlign').style.display = count > 1 ? 'flex' : 'none';
+
+      if (count > 1) {
+        badgeEl.innerText = `${count} Items Selected`;
+        document.getElementById('ctxTextEditGroup').style.display = 'none';
+        document.getElementById('ctxDeleteGroup').style.display = st.items.some(it => selectedIds.includes(it.id) && it.isCustom) ? 'flex' : 'none';
+        return;
+      }
+
+      const it = st.items.find(x => x.id === selectedIds[0]);
+      if (!it) return;
+
+      badgeEl.innerText = it.label;
+      document.getElementById('inspFontFamily').value = it.fontFamily || 'inherit';
+      document.getElementById('inspFontSize').value = it.fontSize || 12;
+      document.getElementById('inspBold').checked = Boolean(it.bold);
+      document.getElementById('inspWidth').value = Math.round(it.width || 150);
+      document.getElementById('inspHeight').value = Math.round(it.height || 24);
+      document.getElementById('inspRadius').value = it.type === 'circle' ? 100 : (it.borderRadius || 0);
+      document.getElementById('inspAlign').value = it.align || 'left';
+      document.getElementById('inspShowBorder').checked = Boolean(it.border);
+      document.getElementById('inspBorderWidth').value = it.borderWidth || 1;
+      document.getElementById('inspBorderColor').value = it.borderColor || '#cbd5e1';
+      document.getElementById('inspTextColor').value = it.textColor || '#0f172a';
+      document.getElementById('inspBgColor').value = (it.bgColor && it.bgColor !== 'transparent') ? it.bgColor : '#ffffff';
+
+      const hasTxt = ['header', 'footer', 'text', 'sig'].includes(it.type);
+      document.getElementById('ctxTextEditGroup').style.display = hasTxt ? 'flex' : 'none';
+      document.getElementById('ctxDeleteGroup').style.display = it.isCustom ? 'flex' : 'none';
+      if (hasTxt) document.getElementById('inspCustomText').value = it.customText || '';
+    }
+
+    function updateSelectedProp(prop, val) {
+      const st = getState();
+      selectedIds.forEach(id => {
+        const it = st.items.find(x => x.id === id);
+        if (it) it[prop] = val;
+      });
+      renderAllPages();
+    }
+
+    function startDrag(e, id) {
+      if (IS_STUDENT_MODE) return;
+      e.stopPropagation();
+      if (e.shiftKey) selectedIds = selectedIds.includes(id) ? selectedIds.filter(x => x !== id) : [...selectedIds, id];
+      else if (!selectedIds.includes(id)) selectedIds = [id];
+      renderPalette(); renderAllPages(); updateInspector();
+
+      interactionMode = 'move';
+      hasChanged = false;
+      startMouseX = e.clientX;
+      startMouseY = e.clientY;
+    }
+
+    function startResize(e, id, dir) {
+      if (IS_STUDENT_MODE) return;
+      e.stopPropagation();
+      const it = getState().items.find(x => x.id === id);
+      if (!it) return;
+
+      interactionMode = 'resize';
+      resizeDir = dir;
+      activeResizeId = id;
+      hasChanged = false;
+      startMouseX = e.clientX;
+      startMouseY = e.clientY;
+      initBoxRect = { x: it.x, y: it.y, width: it.width, height: it.height };
+    }
+
+    window.addEventListener('mousemove', (e) => {
+      if (!interactionMode) return;
+      const st = getState();
+      const dx = (e.clientX - startMouseX) / zoomLevel;
+      const dy = (e.clientY - startMouseY) / zoomLevel;
+
+      if (interactionMode === 'move' && selectedIds.length > 0) {
+        if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+        hasChanged = true;
+        startMouseX = e.clientX;
+        startMouseY = e.clientY;
+
+        selectedIds.forEach(id => {
+          const it = st.items.find(x => x.id === id);
+          if (it) {
+            it.x = Math.round(Math.max(0, Math.min(st.canvasW - it.width, it.x + dx)));
+            it.y = Math.round(Math.max(0, Math.min(st.canvasH - 5, it.y + dy)));
+            const el = document.getElementById(`box_${it.id}`);
+            if (el) { el.style.left = it.x + 'px'; el.style.top = it.y + 'px'; }
+          }
+        });
+      } else if (interactionMode === 'resize' && activeResizeId) {
+        const it = st.items.find(x => x.id === activeResizeId);
+        if (!it) return;
+        hasChanged = true;
+
+        let { x, y, width, height } = initBoxRect;
+        if (resizeDir.includes('e')) width = Math.max(10, Math.min(st.canvasW - x, width + dx));
+        if (resizeDir.includes('s')) height = Math.max(2, Math.min(st.canvasH - y, height + dy));
+        if (resizeDir.includes('w')) {
+          const newW = Math.max(10, width - dx);
+          x = Math.max(0, x + (width - newW));
+          width = newW;
+        }
+        if (resizeDir.includes('n')) {
+          const newH = Math.max(2, height - dy);
+          y = Math.max(0, y + (height - newH));
+          height = newH;
+        }
+
+        it.x = Math.round(x);
+        it.y = Math.round(y);
+        it.width = Math.round(width);
+        it.height = Math.round(height);
+
+        const el = document.getElementById(`box_${it.id}`);
+        if (el) {
+          el.style.left = it.x + 'px';
+          el.style.top = it.y + 'px';
+          el.style.width = it.width + 'px';
+          el.style.height = it.height + 'px';
+        }
+        document.getElementById('inspWidth').value = it.width;
+        document.getElementById('inspHeight').value = it.height;
+      }
     });
 
-    res.render('unified_studio', { initialTab, batches, allStudents, branding, idBranding, savedFormTpl, savedIdTpl, isStudentView });
-  } catch (err) {
-    res.status(500).send('Error loading Design Studio: ' + err.message);
-  }
-}
+    window.addEventListener('mouseup', () => {
+      if (interactionMode && hasChanged) commitHistory();
+      interactionMode = null;
+      activeResizeId = null;
+    });
 
-router.get('/id-cards', requireStaffOrOwnStudent, (req, res) => renderUnifiedStudio(req, res, 'id'));
-router.get('/admission-form-studio', requireAuth, checkAdmission, (req, res) => renderUnifiedStudio(req, res, 'form'));
+    window.addEventListener('keydown', (e) => {
+      if (IS_STUDENT_MODE || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redoAction() : undoAction(); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redoAction(); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAllBoxes(); return; }
+      if (e.key === 'Delete' || e.key === 'Backspace') { deleteSelectedCustom(); return; }
 
-// Save Form Header & Footer in TiDB
-router.post('/api/admission-branding', requireAuth, checkAdmission, brandingUpload, async (req, res) => {
-  try {
-    const current = await getDbBranding('form_branding', getBrandingUrls);
-    if (req.files?.print_header?.[0]) {
-      current.headerUrl = fileToBase64(req.files.print_header[0]);
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) && selectedIds.length > 0) {
+        e.preventDefault();
+        const st = getState();
+        const step = e.shiftKey ? 8 : 2;
+        selectedIds.forEach(id => {
+          const it = st.items.find(x => x.id === id);
+          if (!it) return;
+          if (e.key === 'ArrowLeft') it.x = Math.max(0, it.x - step);
+          if (e.key === 'ArrowRight') it.x = Math.min(st.canvasW - it.width, it.x + step);
+          if (e.key === 'ArrowUp') it.y = Math.max(0, it.y - step);
+          if (e.key === 'ArrowDown') it.y = Math.min(st.canvasH - 5, it.y + step);
+        });
+        renderAllPages(); commitHistory();
+      }
+    });
+
+    function compressBannerImage(file, maxW = 1000) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            let w = img.width, h = img.height;
+            if (w > maxW) {
+              h = Math.round((h * maxW) / w);
+              w = maxW;
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+            const isPng = file.type === 'image/png' || file.type === 'image/webp';
+            canvas.toBlob((blob) => resolve(blob || file), isPng ? 'image/png' : 'image/jpeg', 0.85);
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
     }
-    if (req.files?.print_footer?.[0]) {
-      current.footerUrl = fileToBase64(req.files.print_footer[0]);
+
+    async function uploadActiveBanner(type) {
+      const inp = type === 'header' ? document.getElementById('upHeaderFile') : document.getElementById('upFooterFile');
+      if (!inp.files[0] || inp.disabled) return;
+      inp.disabled = true;
+
+      try {
+        const compressedBlob = await compressBannerImage(inp.files[0]);
+        const fd = new FormData();
+        const apiUrl = CURRENT_MODE === 'id' ? '/api/id-card-branding' : '/api/admission-branding';
+        const fieldName = CURRENT_MODE === 'id' ? (type === 'header' ? 'id_card_header' : 'id_card_footer') : (type === 'header' ? 'print_header' : 'print_footer');
+        fd.append(fieldName, compressedBlob, inp.files[0].name);
+
+        const res = await fetch(apiUrl, { method: 'POST', body: fd });
+        const data = await res.json();
+        if (data.success) {
+          if (CURRENT_MODE === 'id') {
+            if (data.headerUrl) ID_HEADER = data.headerUrl;
+            if (data.footerUrl) ID_FOOTER = data.footerUrl;
+          } else {
+            if (data.headerUrl) FORM_HEADER = data.headerUrl;
+            if (data.footerUrl) FORM_FOOTER = data.footerUrl;
+          }
+          renderAllPages();
+          alert('Banner updated & saved permanently!');
+        } else {
+          alert('Upload failed: ' + (data.error || 'Unknown error'));
+        }
+      } finally {
+        inp.disabled = false;
+        inp.value = '';
+      }
     }
-    await upsertAppConfig('form_branding', current);
-    res.json({ success: true, ...current });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
 
-// Save ID Card Header & Footer in TiDB
-router.post('/api/id-card-branding', requireAuth, checkAdmission, idBrandingUpload, async (req, res) => {
-  try {
-    const current = await getDbBranding('id_branding', getIdBrandingUrls);
-    if (req.files?.id_card_header?.[0]) {
-      current.headerUrl = fileToBase64(req.files.id_card_header[0]);
+    async function saveCurrentLayout(btnEl) {
+      if (isSavingLayout) return;
+      const btn = btnEl || document.getElementById('btnSaveLayout');
+      const resetBtn = document.getElementById('btnResetLayout');
+      const prevText = btn ? btn.innerText : 'Save for All';
+
+      isSavingLayout = true;
+      if (btn) {
+        btn.disabled = true;
+        btn.innerText = 'Saving...';
+      }
+      if (resetBtn) resetBtn.disabled = true;
+
+      try {
+        const st = getState();
+        const endpoint = CURRENT_MODE === 'id' ? '/api/id-card-template' : '/api/admission-form-template';
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(st)
+        });
+        const data = await res.json();
+        if (data.success) alert('Saved successfully for all devices & students!');
+        else alert('Error: ' + data.error);
+      } catch (err) {
+        alert('Server error while saving layout!');
+      } finally {
+        isSavingLayout = false;
+        if (btn) {
+          btn.disabled = false;
+          btn.innerText = prevText;
+        }
+        if (resetBtn) resetBtn.disabled = false;
+      }
     }
-    if (req.files?.id_card_footer?.[0]) {
-      current.footerUrl = fileToBase64(req.files.id_card_footer[0]);
+
+    function resetCurrentLayout() {
+      if (isSavingLayout) return;
+      commitHistory();
+      if (CURRENT_MODE === 'id') {
+        idState = { items: JSON.parse(JSON.stringify(DEFAULT_ID_ITEMS)), totalPages: 1, canvasW: 240, canvasH: 380 };
+      } else {
+        formState = { items: JSON.parse(JSON.stringify(DEFAULT_FORM_ITEMS)), totalPages: 1, canvasW: 794, canvasH: 1123 };
+      }
+      selectedIds = [];
+      renderPalette(); renderAllPages(); updateInspector(); commitHistory();
     }
-    await upsertAppConfig('id_branding', current);
-    res.json({ success: true, ...current });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
 
-// Save ID Card Layout Template in TiDB
-router.post('/api/id-card-template', requireAuth, checkAdmission, async (req, res) => {
-  try {
-    await upsertAppConfig('id_config', req.body);
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
+    function downloadStudentIdImage(btnEl) {
+      const btn = btnEl || document.getElementById('btnDownloadImg');
+      if (btn && btn.disabled) return;
+      const card = document.querySelector('.design-sheet');
+      if (!card) return;
 
-// Save Admission Form Layout Template in TiDB
-router.post('/api/admission-form-template', requireAuth, checkAdmission, async (req, res) => {
-  try {
-    await upsertAppConfig('form_config', req.body);
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
+      const prevText = btn ? btn.innerText : 'Download Image';
+      if (btn) {
+        btn.disabled = true;
+        btn.innerText = 'Downloading...';
+      }
 
-module.exports = router;
+      const st = getCheckedStudents()[0] || SAMPLE_ST;
+      html2canvas(card, { scale: 3, useCORS: true, backgroundColor: '#ffffff' }).then(canvas => {
+        const link = document.createElement('a');
+        link.download = `${st.admission_no}_ID_Card.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+      }).finally(() => {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerText = prevText;
+        }
+      });
+    }
+
+    function printOutput(btnEl) {
+      const btn = btnEl || document.getElementById('btnPrintPdf');
+      if (btn && btn.disabled) return;
+
+      const prevText = btn ? btn.innerText : 'Print / PDF';
+      if (btn) {
+        btn.disabled = true;
+        btn.innerText = 'Preparing...';
+      }
+
+      try {
+        const st = getState();
+        const studentsToPrint = CURRENT_MODE === 'id' ? getCheckedStudents() : [SAMPLE_ST];
+        const hdrUrl = CURRENT_MODE === 'id' ? ID_HEADER : FORM_HEADER;
+        const ftrUrl = CURRENT_MODE === 'id' ? ID_FOOTER : FORM_FOOTER;
+
+        let sheetsHtml = '';
+        studentsToPrint.forEach(stu => {
+          for (let p = 1; p <= st.totalPages; p++) {
+            const pageItems = st.items.filter(it => it.visible && (it.page || 1) === p);
+            const inner = pageItems.map((it, idx) => buildBoxHtml(it, idx + 1, stu, hdrUrl, ftrUrl)).join('');
+            sheetsHtml += `<div class="print-sheet" style="width:${st.canvasW}px; height:${st.canvasH}px;">${inner}</div>`;
+          }
+        });
+
+        const win = window.open('', '_blank', 'width=850,height=950');
+        if (!win) {
+          alert('Please allow pop-ups in your browser to print!');
+          return;
+        }
+        win.document.open();
+        win.document.write(`
+          <!DOCTYPE html><html><head><title>Print</title>
+          <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"><\/script>
+          <style>
+            * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+            body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+            .print-sheet { position: relative; overflow: hidden; page-break-after: always; break-after: page; }
+            .print-sheet:last-child { page-break-after: auto; break-after: auto; }
+            .drag-el { position: absolute; }
+            .resize-handle { display: none !important; }
+            .photo-placeholder { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+            .photo-placeholder img { width: 100%; height: 100%; object-fit: cover; }
+            .banner-fit { width: 100%; height: 100%; object-fit: contain; display: block; }
+          </style></head><body>${sheetsHtml}
+          <script>
+            document.querySelectorAll('.studio-barcode-svg').forEach(svg => {
+              JsBarcode(svg, svg.getAttribute('data-code') || 'ADM-001', { format: 'CODE128', width: 1.3, height: 24, displayValue: true, fontSize: 9, margin: 0, background: 'transparent' });
+            });
+            setTimeout(() => window.print(), 300);
+          <\/script></body></html>
+        `);
+        win.document.close();
+      } finally {
+        setTimeout(() => {
+          if (btn) {
+            btn.disabled = false;
+            btn.innerText = prevText;
+          }
+        }, 600);
+      }
+    }
+  </script>
+</body>
+</html>
