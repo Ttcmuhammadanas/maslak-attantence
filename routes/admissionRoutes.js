@@ -2,6 +2,30 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const router = express.Router();
+async function upsertAppConfig(key, objData) {
+  const jsonStr = JSON.stringify(objData);
+  const [existing] = await pool.query('SELECT config_key FROM app_configs WHERE config_key = ?', [key]);
+  if (existing.length > 0) {
+    await pool.query('UPDATE app_configs SET config_json = ? WHERE config_key = ?', [jsonStr, key]);
+  } else {
+    await pool.query('INSERT INTO app_configs (config_key, config_json) VALUES (?, ?)', [key, jsonStr]);
+  }
+}
+
+async function getDbBranding(key, fallbackFn) {
+  const fallback = fallbackFn ? fallbackFn() : { headerUrl: '', footerUrl: '' };
+  const [rows] = await pool.query('SELECT config_json FROM app_configs WHERE config_key = ?', [key]);
+  if (rows.length > 0 && rows[0].config_json) {
+    try {
+      const dbData = JSON.parse(rows[0].config_json);
+      return {
+        headerUrl: dbData.headerUrl || fallback.headerUrl || '',
+        footerUrl: dbData.footerUrl || fallback.footerUrl || ''
+      };
+    } catch (e) {}
+  }
+  return fallback;
+}
 const { pool, generateNextAdmissionNo } = require('../config/db');
 const {
   uploadDir, admUploads, brandingUpload, idBrandingUpload,
@@ -431,24 +455,49 @@ async function renderUnifiedStudio(req, res, initialTab = 'form') {
 router.get('/id-cards', requireStaffOrOwnStudent, (req, res) => renderUnifiedStudio(req, res, 'id'));
 router.get('/admission-form-studio', requireAuth, checkAdmission, (req, res) => renderUnifiedStudio(req, res, 'form'));
 
-router.post('/api/id-card-branding', requireAuth, checkAdmission, idBrandingUpload, (req, res) => {
+router.post('/api/admission-branding', requireAuth, checkAdmission, brandingUpload, async (req, res) => {
   try {
-    if (req.files?.id_card_header?.[0]) {
-      fs.readdirSync(uploadDir)
-        .filter(f => f.startsWith('id_card_header.') && f !== req.files.id_card_header[0].filename)
-        .forEach(f => fs.unlinkSync(path.join(uploadDir, f)));
+    const current = await getDbBranding('form_branding', getBrandingUrls);
+    if (req.files?.print_header?.[0]) {
+      const f = req.files.print_header[0];
+      const b64 = fs.readFileSync(f.path).toString('base64');
+      current.headerUrl = `data:${f.mimetype};base64,${b64}`;
+      try { fs.unlinkSync(f.path); } catch (e) {}
     }
-    if (req.files?.id_card_footer?.[0]) {
-      fs.readdirSync(uploadDir)
-        .filter(f => f.startsWith('id_card_footer.') && f !== req.files.id_card_footer[0].filename)
-        .forEach(f => fs.unlinkSync(path.join(uploadDir, f)));
+    if (req.files?.print_footer?.[0]) {
+      const f = req.files.print_footer[0];
+      const b64 = fs.readFileSync(f.path).toString('base64');
+      current.footerUrl = `data:${f.mimetype};base64,${b64}`;
+      try { fs.unlinkSync(f.path); } catch (e) {}
     }
-    res.json({ success: true, ...getIdBrandingUrls() });
+    await upsertAppConfig('form_branding', current);
+    res.json({ success: true, ...current });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
+router.post('/api/id-card-branding', requireAuth, checkAdmission, idBrandingUpload, async (req, res) => {
+  try {
+    const current = await getDbBranding('id_branding', getIdBrandingUrls);
+    if (req.files?.id_card_header?.[0]) {
+      const f = req.files.id_card_header[0];
+      const b64 = fs.readFileSync(f.path).toString('base64');
+      current.headerUrl = `data:${f.mimetype};base64,${b64}`;
+      try { fs.unlinkSync(f.path); } catch (e) {}
+    }
+    if (req.files?.id_card_footer?.[0]) {
+      const f = req.files.id_card_footer[0];
+      const b64 = fs.readFileSync(f.path).toString('base64');
+      current.footerUrl = `data:${f.mimetype};base64,${b64}`;
+      try { fs.unlinkSync(f.path); } catch (e) {}
+    }
+    await upsertAppConfig('id_branding', current);
+    res.json({ success: true, ...current });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
 router.post('/api/id-card-template', requireAuth, checkAdmission, async (req, res) => {
   try {
     const jsonStr = JSON.stringify(req.body);

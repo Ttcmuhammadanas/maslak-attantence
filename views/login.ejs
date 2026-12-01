@@ -295,11 +295,11 @@
 
     try {
       // 1. സെർവറിൽ നിന്ന് ചലഞ്ച് വാങ്ങുന്നു
-      const optRes = await fetch('/biometric/login-options', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username })
-      });
+     const optRes = await fetch('/biometric/login-options', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({}) // Username അയക്കേണ്ടതില്ല
+});
       const options = await optRes.json();
 
       if (!optRes.ok) throw new Error(options.error || 'Biometric not found');

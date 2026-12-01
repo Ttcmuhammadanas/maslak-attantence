@@ -70,16 +70,20 @@ router.post('/login', async (req, res) => {
 });
 
 // BIOMETRIC ROUTES
+// BIOMETRIC ROUTES
 router.post('/biometric/register-options', requireAuth, async (req, res) => {
   try {
     const username = req.session.user.username;
+    const displayName = req.session.user.name || username;
     const options = await generateRegistrationOptions({
       rpName: 'Attendance System',
       rpID,
       userName: username,
+      userDisplayName: displayName,
       attestationType: 'none',
       authenticatorSelection: {
         authenticatorAttachment: 'platform',
+        residentKey: 'required',
         userVerification: 'required',
       },
     });
@@ -120,44 +124,47 @@ router.post('/biometric/register-verify', requireAuth, async (req, res) => {
   }
 });
 
+// Username ഇല്ലാതെ തന്നെ ലോഗിൻ ഓപ്ഷനുകൾ നൽകുന്നു
 router.post('/biometric/login-options', async (req, res) => {
-  const { username } = req.body;
   try {
-    const [rows] = await pool.query('SELECT * FROM users WHERE TRIM(username) = ?', [String(username || '').trim()]);
-    const matchedUser = rows[0];
-
-    if (!matchedUser) return res.status(404).json({ error: 'Username not found!' });
-    if (!matchedUser.biometric_data) {
-      return res.status(404).json({ error: 'Biometric not registered for this user! Login with password first and enable it.' });
-    }
-
-    const userCred = JSON.parse(matchedUser.biometric_data);
     const options = await generateAuthenticationOptions({
       rpID,
-      allowCredentials: [{ id: userCred.id }],
       userVerification: 'required',
     });
 
     req.session.currentChallenge = options.challenge;
-    req.session.loggingUser = username;
     res.json(options);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
+// ഫോണിൽ നിന്ന് വരുന്ന Credential ID വെച്ച് യൂസറെ കണ്ടെത്തി ലോഗിൻ ചെയ്യുന്നു
 router.post('/biometric/login-verify', async (req, res) => {
-  const username = req.session.loggingUser;
   const expectedChallenge = req.session.currentChallenge;
+  const credentialId = req.body?.id;
 
-  if (!username) return res.status(400).json({ error: 'Session expired. Try again.' });
+  if (!expectedChallenge) return res.status(400).json({ error: 'Session expired. Try again.' });
+  if (!credentialId) return res.status(400).json({ error: 'Invalid biometric response.' });
 
   try {
-    const [rows] = await pool.query('SELECT * FROM users WHERE TRIM(username) = ?', [String(username).trim()]);
-    const matchedUser = rows[0];
+    // ഈ Credential ID ഉള്ള യൂസറെ TiDB-യിൽ തിരയുന്നു
+    const [rows] = await pool.query(
+      'SELECT * FROM users WHERE biometric_data LIKE ?',
+      [`%"id":"${credentialId}"%`]
+    );
+
+    const matchedUser = rows.find(r => {
+      try {
+        const parsed = JSON.parse(r.biometric_data);
+        return parsed.id === credentialId;
+      } catch (e) {
+        return false;
+      }
+    });
 
     if (!matchedUser || !matchedUser.biometric_data) {
-      return res.status(400).json({ error: 'User biometric data not found' });
+      return res.status(404).json({ error: 'Fingerprint not registered! Please login with password first and enable Biometric.' });
     }
 
     const userCred = JSON.parse(matchedUser.biometric_data);
