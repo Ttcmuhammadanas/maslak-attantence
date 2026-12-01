@@ -109,7 +109,9 @@ router.get('/settings', requireAuth, checkManage, async (req, res) => {
           can_attendanceveiw: r.can_attendanceveiw == 1,
           can_studet: r.can_studet == 1,
           can_admission: r.can_admission == 1,
-          can_studio: r.can_studio == 1
+          can_studio: r.can_studio == 1,
+          can_biometric: r.can_biometric == 1,
+          has_biometric: Boolean(r.biometric_credential || r.webauthn_id || r.credential_id)
         };
       })
       .reverse();
@@ -133,6 +135,7 @@ router.get('/settings', requireAuth, checkManage, async (req, res) => {
 
     res.render('add', { batches, subjects, users, students, portalCfg });
   } catch (err) {
+    console.error('Settings Page Error:', err);
     res.status(500).send("Database Error: " + err.message);
   }
 });
@@ -211,7 +214,7 @@ router.delete('/api/subjects/:id', requireAuth, checkManage, async (req, res) =>
 router.post('/api/users', requireAuth, checkManage, async (req, res) => {
   const {
     name, phone, username, password, role, allowed_batch, allowed_subject,
-    can_attendance, can_update, can_manage, can_attendanceveiw, can_studet, can_admission, can_studio
+    can_attendance, can_update, can_manage, can_attendanceveiw, can_studet, can_admission, can_studio, can_biometric
   } = req.body;
 
   if (!username || !password) return res.status(400).json({ success: false, error: 'Username and password are required!' });
@@ -231,17 +234,33 @@ router.post('/api/users', requireAuth, checkManage, async (req, res) => {
     const [existing] = await pool.query('SELECT id FROM users WHERE LOWER(TRIM(username)) = ?', [username.trim().toLowerCase()]);
     if (existing.length > 0) return res.status(400).json({ success: false, error: 'Username already exists!' });
 
+    const [cols] = await pool.query('SHOW COLUMNS FROM users');
+    const hasBioCol = cols.some(c => c.Field === 'can_biometric');
+
     const hashedPassword = await hashPassword(password);
-    await pool.query(
-      `INSERT INTO users (id, name, phone, username, password, role, allowed_batch, allowed_subject, can_attendance, can_update, can_manage, can_attendanceveiw, can_studet, can_admission, can_studio)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        Date.now().toString(), (name || username).trim(), (phone || '').trim(), username.trim(), hashedPassword,
-        finalRole, finalBatch, finalSubject,
-        can_attendance ? 1 : 0, can_update ? 1 : 0, can_manage ? 1 : 0,
-        can_attendanceveiw ? 1 : 0, can_studet ? 1 : 0, can_admission ? 1 : 0, can_studio ? 1 : 0
-      ]
-    );
+    if (hasBioCol) {
+      await pool.query(
+        `INSERT INTO users (id, name, phone, username, password, role, allowed_batch, allowed_subject, can_attendance, can_update, can_manage, can_attendanceveiw, can_studet, can_admission, can_studio, can_biometric)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          Date.now().toString(), (name || username).trim(), (phone || '').trim(), username.trim(), hashedPassword,
+          finalRole, finalBatch, finalSubject,
+          can_attendance ? 1 : 0, can_update ? 1 : 0, can_manage ? 1 : 0,
+          can_attendanceveiw ? 1 : 0, can_studet ? 1 : 0, can_admission ? 1 : 0, can_studio ? 1 : 0, can_biometric ? 1 : 0
+        ]
+      );
+    } else {
+      await pool.query(
+        `INSERT INTO users (id, name, phone, username, password, role, allowed_batch, allowed_subject, can_attendance, can_update, can_manage, can_attendanceveiw, can_studet, can_admission, can_studio)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          Date.now().toString(), (name || username).trim(), (phone || '').trim(), username.trim(), hashedPassword,
+          finalRole, finalBatch, finalSubject,
+          can_attendance ? 1 : 0, can_update ? 1 : 0, can_manage ? 1 : 0,
+          can_attendanceveiw ? 1 : 0, can_studet ? 1 : 0, can_admission ? 1 : 0, can_studio ? 1 : 0
+        ]
+      );
+    }
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -252,7 +271,7 @@ router.put('/api/users/:id', requireAuth, checkManage, async (req, res) => {
   const targetId = String(req.params.id).trim();
   const {
     name, phone, username, password, role, allowed_batch, allowed_subject,
-    can_attendance, can_update, can_manage, can_attendanceveiw, can_studet, can_admission, can_studio
+    can_attendance, can_update, can_manage, can_attendanceveiw, can_studet, can_admission, can_studio, can_biometric
   } = req.body;
 
   if (!name || !username) return res.status(400).json({ success: false, error: 'Name and Username are required!' });
@@ -276,12 +295,17 @@ router.put('/api/users/:id', requireAuth, checkManage, async (req, res) => {
     const [dup] = await pool.query('SELECT id FROM users WHERE id != ? AND LOWER(TRIM(username)) = ?', [targetId, username.trim().toLowerCase()]);
     if (dup.length > 0) return res.status(400).json({ success: false, error: 'Username already taken by another user!' });
 
+    const [cols] = await pool.query('SHOW COLUMNS FROM users');
+    const hasBioCol = cols.some(c => c.Field === 'can_biometric');
+
     let passSql = '';
+    const bioSql = hasBioCol ? ', can_biometric=?' : '';
     const params = [
       name.trim(), (phone || '').trim(), username.trim(), finalRole, finalBatch, finalSubject,
       can_attendance ? 1 : 0, can_update ? 1 : 0, can_manage ? 1 : 0,
       can_attendanceveiw ? 1 : 0, can_studet ? 1 : 0, can_admission ? 1 : 0, can_studio ? 1 : 0
     ];
+    if (hasBioCol) params.push(can_biometric ? 1 : 0);
 
     if (password && password.trim() !== '') {
       passSql = ', password = ?';
@@ -291,7 +315,7 @@ router.put('/api/users/:id', requireAuth, checkManage, async (req, res) => {
 
     await pool.query(
       `UPDATE users SET name=?, phone=?, username=?, role=?, allowed_batch=?, allowed_subject=?,
-       can_attendance=?, can_update=?, can_manage=?, can_attendanceveiw=?, can_studet=?, can_admission=?, can_studio=? ${passSql}
+       can_attendance=?, can_update=?, can_manage=?, can_attendanceveiw=?, can_studet=?, can_admission=?, can_studio=? ${bioSql} ${passSql}
        WHERE id = ?`,
       params
     );
@@ -313,6 +337,27 @@ router.delete('/api/users/:id', requireAuth, checkManage, async (req, res) => {
 
     await pool.query('DELETE FROM users WHERE id = ?', [targetId]);
     res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// BIOMETRIC CLEAR ROUTE
+router.delete('/api/biometrics/:id', requireAuth, checkManage, async (req, res) => {
+  try {
+    const authCheck = await verifyMainAdminPassword(req.body.adminPassword);
+    if (!authCheck.ok) return res.status(authCheck.status).json({ success: false, error: authCheck.error });
+
+    const targetId = String(req.params.id).trim();
+    const [cols] = await pool.query('SHOW COLUMNS FROM users');
+    const colNames = cols.map(c => c.Field);
+    const bioFields = ['biometric_credential', 'webauthn_id', 'credential_id', 'public_key', 'counter'].filter(f => colNames.includes(f));
+
+    if (bioFields.length > 0) {
+      const setClause = bioFields.map(f => `${f} = NULL`).join(', ');
+      await pool.query(`UPDATE users SET ${setClause} WHERE id = ?`, [targetId]);
+    }
+    res.json({ success: true, message: 'Biometric data cleared successfully!' });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

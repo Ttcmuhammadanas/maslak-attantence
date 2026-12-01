@@ -197,6 +197,12 @@
       text-align: center;
       position: relative;
       overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.12s, box-shadow 0.12s;
+    }
+    .stat-box:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 10px rgba(15, 23, 42, 0.06);
     }
     .stat-box::before {
       content: '';
@@ -227,7 +233,7 @@
       align-items: center;
       flex-wrap: wrap;
       gap: 8px;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
     .filter-title {
       font-size: 13.5px;
@@ -272,6 +278,41 @@
       font-weight: 700;
       text-decoration: none;
     }
+
+    /* Quick Instant Filter Bar (Subject + Status Pills) */
+    .quick-filter-bar {
+      background: var(--surface);
+      padding: 8px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .status-pills {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .status-pill {
+      padding: 5px 10px;
+      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 700;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #475569;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .status-pill:hover { background: #f1f5f9; }
+    .status-pill.active-all { background: #0f172a; color: #fff; border-color: #0f172a; }
+    .status-pill.active-present { background: #16a34a; color: #fff; border-color: #16a34a; }
+    .status-pill.active-absent { background: #dc2626; color: #fff; border-color: #dc2626; }
+    .status-pill.active-leave { background: #ca8a04; color: #fff; border-color: #ca8a04; }
 
     /* Compact Mini Cubes Grid */
     .att-boxes-wrap {
@@ -360,6 +401,8 @@
       .stat-box h4 { font-size: 16px; }
       .stat-box span { font-size: 9px; letter-spacing: 0; }
       .att-boxes-grid { grid-template-columns: repeat(3, 1fr); gap: 5px; }
+      .quick-filter-bar { flex-direction: column; align-items: stretch; }
+      #subjectFilterSelect { width: 100%; }
     }
   </style>
 </head>
@@ -445,22 +488,22 @@
       </div>
     </div>
 
-    <!-- Single-Line Attendance Summary Stats -->
+    <!-- Single-Line Attendance Summary Stats (Clickable to filter) -->
     <div class="stats-grid">
-      <div class="stat-box stat-p">
-        <h4 class="p-color"><%= stats.present %></h4>
+      <div class="stat-box stat-p" onclick="setStatusFilter('present')" title="Show Present Only">
+        <h4 class="p-color" id="statPresent"><%= stats.present %></h4>
         <span>Present (P)</span>
       </div>
-      <div class="stat-box stat-a">
-        <h4 class="a-color"><%= stats.absent %></h4>
+      <div class="stat-box stat-a" onclick="setStatusFilter('absent')" title="Show Absent Only">
+        <h4 class="a-color" id="statAbsent"><%= stats.absent %></h4>
         <span>Absent (A)</span>
       </div>
-      <div class="stat-box stat-l">
-        <h4 class="l-color"><%= stats.leave %></h4>
+      <div class="stat-box stat-l" onclick="setStatusFilter('leave')" title="Show Leave Only">
+        <h4 class="l-color" id="statLeave"><%= stats.leave %></h4>
         <span>Leave (L)</span>
       </div>
-      <div class="stat-box stat-pct">
-        <h4 class="pct-color"><%= stats.percentage %>%</h4>
+      <div class="stat-box stat-pct" onclick="setStatusFilter('all')" title="Show All Records">
+        <h4 class="pct-color" id="statPct"><%= stats.percentage %>%</h4>
         <span>Attendance</span>
       </div>
     </div>
@@ -492,16 +535,40 @@
       </div>
     </form>
 
-    <!-- Compact Mini Cubes (Low Green = Present, Low Red = Absent, Low Yellow = Leave) -->
+    <!-- Subject & Status Filter Bar -->
+    <% if (records.length > 0) { 
+         const uniqueSubjects = [...new Set(records.map(r => r.subject).filter(s => s && s !== '-'))].sort();
+    %>
+      <div class="quick-filter-bar">
+        <select id="subjectFilterSelect" onchange="applyClientFilters()">
+          <option value="all">All Subjects (<%= records.length %>)</option>
+          <% uniqueSubjects.forEach(sub => { %>
+            <option value="<%= sub %>"><%= sub %></option>
+          <% }) %>
+        </select>
+
+        <div class="status-pills">
+          <button type="button" class="status-pill active-all" data-status="all" onclick="setStatusFilter('all')">All</button>
+          <button type="button" class="status-pill" data-status="present" onclick="setStatusFilter('present')">Present</button>
+          <button type="button" class="status-pill" data-status="absent" onclick="setStatusFilter('absent')">Absent</button>
+          <button type="button" class="status-pill" data-status="leave" onclick="setStatusFilter('leave')">Leave</button>
+        </div>
+      </div>
+    <% } %>
+
+    <!-- Compact Mini Cubes -->
     <div class="att-boxes-wrap">
       <% if (records.length === 0) { %>
         <div style="text-align: center; color: #64748b; padding: 20px; font-size: 13px;">
           No attendance records found for this selection.
         </div>
       <% } else { %>
-        <div class="att-boxes-grid">
+        <div class="att-boxes-grid" id="attBoxesGrid">
           <% records.forEach(r => { %>
-            <div class="att-mini-box <%= r.status %>" title="<%= r.date %> | <%= r.subject %> | <%= r.teacher %>">
+            <div class="att-mini-box <%= r.status %>" 
+                 data-status="<%= r.status %>" 
+                 data-subject="<%= r.subject %>"
+                 title="<%= r.date %> | <%= r.subject %> | <%= r.teacher %>">
               <div class="mini-top">
                 <span class="mini-date"><%= r.date %></span>
                 <span class="mini-tag"><%= r.status === 'present' ? 'P' : (r.status === 'absent' ? 'A' : 'L') %></span>
@@ -510,6 +577,9 @@
               <div class="mini-teacher"><%= r.teacher %></div>
             </div>
           <% }) %>
+        </div>
+        <div id="noFilteredMsg" style="display:none; text-align: center; color: #64748b; padding: 20px; font-size: 13px;">
+          No matching records for selected subject/status filter.
         </div>
       <% } %>
     </div>
@@ -541,6 +611,68 @@
   </div>
 
   <script>
+    let currentStatusFilter = 'all';
+
+    function setStatusFilter(status) {
+      currentStatusFilter = status;
+      document.querySelectorAll('.status-pill').forEach(btn => {
+        btn.className = 'status-pill';
+        if (btn.dataset.status === status) {
+          btn.classList.add('active-' + status);
+        }
+      });
+      applyClientFilters();
+    }
+
+    function applyClientFilters() {
+      const subSelect = document.getElementById('subjectFilterSelect');
+      const selectedSub = subSelect ? subSelect.value : 'all';
+      const boxes = document.querySelectorAll('#attBoxesGrid .att-mini-box');
+      const noMsg = document.getElementById('noFilteredMsg');
+
+      let visibleCount = 0;
+      let pCount = 0, aCount = 0, lCount = 0, subTotal = 0;
+
+      boxes.forEach(box => {
+        const boxSub = box.dataset.subject || '';
+        const boxStatus = box.dataset.status || '';
+
+        const matchSub = (selectedSub === 'all' || boxSub === selectedSub);
+
+        // തിരഞ്ഞെടുത്ത സബ്ജക്റ്റിന്റെ ആകെ കണക്ക് എടുക്കുന്നു
+        if (matchSub) {
+          subTotal++;
+          if (boxStatus === 'present') pCount++;
+          else if (boxStatus === 'absent') aCount++;
+          else if (boxStatus === 'leave') lCount++;
+        }
+
+        const matchStatus = (currentStatusFilter === 'all' || boxStatus === currentStatusFilter);
+
+        if (matchSub && matchStatus) {
+          box.style.display = 'flex';
+          visibleCount++;
+        } else {
+          box.style.display = 'none';
+        }
+      });
+
+      // മുകളിലെ Stats കാർഡുകൾ സബ്ജക്റ്റ് അനുസരിച്ച് അപ്ഡേറ്റ് ചെയ്യുന്നു
+      const elP = document.getElementById('statPresent');
+      const elA = document.getElementById('statAbsent');
+      const elL = document.getElementById('statLeave');
+      const elPct = document.getElementById('statPct');
+
+      if (elP) elP.innerText = pCount;
+      if (elA) elA.innerText = aCount;
+      if (elL) elL.innerText = lCount;
+      if (elPct) elPct.innerText = subTotal > 0 ? Math.round((pCount / subTotal) * 100) + '%' : '0%';
+
+      if (noMsg) {
+        noMsg.style.display = visibleCount === 0 ? 'block' : 'none';
+      }
+    }
+
     function openPassModal() {
       document.getElementById('currentStuPass').value = '';
       document.getElementById('newStuPass').value = '';

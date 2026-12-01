@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { pool } = require('../config/db');
-const { requireAuth, checkAttendance, checkAttendanceView } = require('../middleware/auth');
+const { requireAuth, checkAttendance, checkAttendanceView, checkAdmission } = require('../middleware/auth');
 
 async function getUserMap() {
   const [uRows] = await pool.query('SELECT username, name FROM users');
@@ -83,7 +83,7 @@ router.get('/api/attendance-data', requireAuth, checkAttendance, async (req, res
       const matchSub = subject_id === 'all' || String(r.subject_id || '').trim() === String(subject_id).trim();
 
       if (matchBatch && matchSub) {
-        const admKey = String(r.student_id || '').trim();
+        const admKey = String(r.admission_no || r.student_id || '').trim();
         statusMap[admKey] = r.status;
         if (r.user) {
           const rawUser = String(r.user).trim();
@@ -124,6 +124,11 @@ router.post('/api/save-attendance', requireAuth, checkAttendance, async (req, re
     const cleanDate = String(date).trim();
     const cleanSubId = String(subject_id).trim();
 
+    // ടേബിളിൽ student_id ആണോ admission_no ആണോ കോളം പേര് എന്ന് പരിശോധിക്കുന്നു
+    const [cols] = await pool.query('SHOW COLUMNS FROM attendance');
+    const colNames = cols.map(c => c.Field);
+    const studentCol = colNames.includes('admission_no') ? 'admission_no' : 'student_id';
+
     const [existingRows] = await pool.query(
       'SELECT * FROM attendance WHERE date = ? AND subject_id = ?',
       [cleanDate, cleanSubId]
@@ -131,7 +136,7 @@ router.post('/api/save-attendance', requireAuth, checkAttendance, async (req, re
 
     const rowMap = new Map();
     existingRows.forEach(row => {
-      const admNo = String(row.student_id || '').trim();
+      const admNo = String(row.admission_no || row.student_id || '').trim();
       const bId = String(row.batch_id || '').trim();
       if (admNo) rowMap.set(`${admNo}_${bId}`, row);
     });
@@ -161,10 +166,10 @@ router.post('/api/save-attendance', requireAuth, checkAttendance, async (req, re
       const matched = rowMap.get(`${cleanStudentAdm}_${cleanBatchId}`);
 
       if (matched) {
-        if (String(matched.status).trim() !== r.status) {
+        if (String(matched.status).trim() !== r.status || String(matched.batch_id).trim() !== cleanBatchId) {
           await pool.query(
-            'UPDATE attendance SET status = ?, user = ? WHERE id = ?',
-            [r.status, loggedInUser, matched.id]
+            'UPDATE attendance SET status = ?, batch_id = ?, user = ? WHERE id = ?',
+            [r.status, cleanBatchId, loggedInUser, matched.id]
           );
           updCount++;
         }
@@ -176,7 +181,7 @@ router.post('/api/save-attendance', requireAuth, checkAttendance, async (req, re
 
     if (toInsert.length > 0) {
       await pool.query(
-        'INSERT INTO attendance (id, student_id, batch_id, subject_id, date, status, user) VALUES ?',
+        `INSERT INTO attendance (id, ${studentCol}, batch_id, subject_id, date, status, user) VALUES ?`,
         [toInsert]
       );
     }
@@ -197,7 +202,7 @@ router.get('/monthly-report', requireAuth, checkAttendanceView, async (req, res)
       pool.query('SELECT * FROM subjects'),
       pool.query('SELECT admission_no, batch_id FROM students'),
       pool.query('SELECT admission_no, batch_id FROM admissions'),
-      pool.query('SELECT DISTINCT student_id, subject_id FROM attendance')
+      pool.query('SELECT DISTINCT * FROM attendance')
     ]);
 
     const batches = bRows
@@ -211,7 +216,7 @@ router.get('/monthly-report', requireAuth, checkAttendanceView, async (req, res)
     const studentBatchesByAdm = {};
     const collectBatches = (rows) => {
       rows.forEach(r => {
-        const adm = String(r.admission_no || '').trim().toLowerCase();
+        const adm = String(r.admission_no || r.student_id || '').trim().toLowerCase();
         if (!adm) return;
         const bIds = String(r.batch_id || '').split(',').map(x => x.trim()).filter(Boolean);
         if (!studentBatchesByAdm[adm]) studentBatchesByAdm[adm] = new Set();
@@ -236,7 +241,7 @@ router.get('/monthly-report', requireAuth, checkAttendanceView, async (req, res)
     batches.forEach(b => { relatedSubjectsMap[b.id] = new Set(); });
 
     attRows.forEach(r => {
-      const adm = String(r.student_id || '').trim().toLowerCase();
+      const adm = String(r.admission_no || r.student_id || '').trim().toLowerCase();
       const subId = String(r.subject_id || '').trim();
       if (!adm || !subId) return;
 
@@ -314,7 +319,7 @@ router.get('/api/monthly-matrix', requireAuth, checkAttendanceView, async (req, 
       const matchSub = !subject_id || subject_id === 'all' || String(r.subject_id).trim() === String(subject_id).trim();
 
       if (matchBatch && matchSub) {
-        const studentAdm = String(r.student_id || '').trim();
+        const studentAdm = String(r.admission_no || r.student_id || '').trim();
         const st = String(r.status || '').trim().toLowerCase();
         const markedByRaw = String(r.user || '').trim();
 
@@ -339,11 +344,16 @@ router.get('/api/student-day-details', requireAuth, checkAttendanceView, async (
 
   try {
     const targetAdmNo = String(admission_no).trim();
+
+    const [cols] = await pool.query('SHOW COLUMNS FROM attendance');
+    const colNames = cols.map(c => c.Field);
+    const studentCol = colNames.includes('admission_no') ? 'admission_no' : 'student_id';
+
     const [[sRows], [bRows], [subRows], [attRows], userMap] = await Promise.all([
       pool.query('SELECT * FROM students WHERE admission_no = ?', [targetAdmNo]),
       pool.query('SELECT * FROM batches'),
       pool.query('SELECT * FROM subjects'),
-      pool.query('SELECT * FROM attendance WHERE student_id = ? AND date = ?', [targetAdmNo, String(date).trim()]),
+      pool.query(`SELECT * FROM attendance WHERE ${studentCol} = ? AND date = ?`, [targetAdmNo, String(date).trim()]),
       getUserMap()
     ]);
 

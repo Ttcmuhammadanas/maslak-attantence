@@ -4,8 +4,8 @@ const path = require('path');
 const multer = require('multer');
 const bcrypt = require('bcryptjs');
 const { pool } = require('../config/db');
-const { getBrandingUrls, getIdBrandingUrls } = require('../config/upload');
-const { requireAuth } = require('../middleware/auth');
+const { getBrandingUrls } = require('../config/upload');
+const { requireAuth, hashPassword, verifyPassword } = require('../middleware/auth');
 
 const photoStorage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, path.join(__dirname, '../public/uploads')),
@@ -22,14 +22,14 @@ const DEFAULT_PORTAL_CFG = {
   studentOverrides: {}
 };
 
-async function getPortalConfig() {
+async function getConfigJson(key, fallback = {}) {
   try {
-    const [rows] = await pool.query('SELECT config_json FROM app_configs WHERE config_key = "portal_config"');
+    const [rows] = await pool.query('SELECT config_json FROM app_configs WHERE config_key = ?', [key]);
     if (rows.length > 0 && rows[0].config_json) {
-      return { ...DEFAULT_PORTAL_CFG, ...JSON.parse(rows[0].config_json) };
+      return { ...fallback, ...JSON.parse(rows[0].config_json) };
     }
   } catch (e) {}
-  return { ...DEFAULT_PORTAL_CFG };
+  return { ...fallback };
 }
 
 function getEffectiveStudentPerms(cfg, admNo) {
@@ -43,7 +43,9 @@ function getEffectiveStudentPerms(cfg, admNo) {
   };
 }
 
-// 1. STUDENT LOGIN ROUTES
+// ==========================================
+// 1. STUDENT LOGIN ROUTES (/student-login)
+// ==========================================
 router.get('/student-login', (req, res) => {
   if (req.session && req.session.student) return res.redirect('/my-attendance');
   res.render('student_login', { error: null });
@@ -53,39 +55,50 @@ router.post('/student-login', async (req, res) => {
   const admNo = String(req.body.admission_no || '').trim();
   const password = String(req.body.password || '').trim();
 
-  if (!admNo || !password) return res.render('student_login', { error: 'Please enter Admission No and Password.' });
+  if (!admNo || !password) {
+    return res.render('student_login', { error: 'Please enter Admission No and Password.' });
+  }
 
   try {
-    const [rows] = await pool.query('SELECT * FROM admissions WHERE LOWER(TRIM(admission_no)) = ?', [admNo.toLowerCase()]);
-    if (rows.length === 0) return res.render('student_login', { error: 'Invalid Admission Number!' });
+    const [rows] = await pool.query(
+      'SELECT * FROM admissions WHERE LOWER(TRIM(admission_no)) = ?',
+      [admNo.toLowerCase()]
+    );
+
+    if (rows.length === 0) {
+      return res.render('student_login', { error: 'Invalid Admission Number!' });
+    }
 
     const stuRow = rows[0];
     const actualAdmNo = String(stuRow.admission_no || '').trim();
-    const savedSecret = String(stuRow.password || '').trim();
+    const savedSecret = String(stuRow.password_hash || stuRow.password || '').trim();
 
     let isMatch = false;
-    if (savedSecret.startsWith('$2a$') || savedSecret.startsWith('$2b$') || savedSecret.startsWith('$2y$')) {
-      isMatch = await bcrypt.compare(password, savedSecret);
-    } else if (savedSecret !== '') {
-      isMatch = (password === savedSecret);
+    if (savedSecret !== '') {
+      isMatch = await verifyPassword(password, savedSecret);
     } else {
       isMatch = (password.toLowerCase() === actualAdmNo.toLowerCase());
     }
 
-    if (!isMatch) return res.render('student_login', { error: 'Incorrect Password! (If not set, try your Admission Number)' });
+    if (!isMatch) {
+      return res.render('student_login', { error: 'Incorrect Password! (If not set, try your Admission Number)' });
+    }
 
     req.session.student = {
       admission_no: actualAdmNo,
       full_name: stuRow.full_name || '',
       batch_id: stuRow.batch_id || ''
     };
+
     res.redirect('/my-attendance');
   } catch (err) {
     res.render('student_login', { error: 'Login Error: ' + err.message });
   }
 });
 
-// 2. STUDENT ATTENDANCE & PORTAL
+// ==========================================
+// 2. STUDENT ATTENDANCE & PORTAL (/my-attendance)
+// ==========================================
 router.get('/my-attendance', async (req, res) => {
   if (!req.session || !req.session.student) return res.redirect('/student-login');
   const targetAdmNo = String(req.session.student.admission_no || '').trim();
@@ -104,13 +117,17 @@ router.get('/my-attendance', async (req, res) => {
   }
 
   try {
+    const [cols] = await pool.query('SHOW COLUMNS FROM attendance');
+    const colNames = cols.map(c => c.Field);
+    const studentCol = colNames.includes('admission_no') ? 'admission_no' : 'student_id';
+
     const [[aRows], [attRows], [bRows], [sRows], [uRows], portalCfg] = await Promise.all([
       pool.query('SELECT * FROM admissions WHERE LOWER(TRIM(admission_no)) = ?', [targetAdmNo.toLowerCase()]),
-      pool.query('SELECT * FROM attendance WHERE LOWER(TRIM(student_id)) = ?', [targetAdmNo.toLowerCase()]),
+      pool.query(`SELECT * FROM attendance WHERE LOWER(TRIM(${studentCol})) = ?`, [targetAdmNo.toLowerCase()]),
       pool.query('SELECT * FROM batches'),
       pool.query('SELECT * FROM subjects'),
       pool.query('SELECT id, username, name FROM users'),
-      getPortalConfig()
+      getConfigJson('portal_config', DEFAULT_PORTAL_CFG)
     ]);
 
     if (aRows.length === 0) {
@@ -119,16 +136,24 @@ router.get('/my-attendance', async (req, res) => {
     }
 
     const batchMap = {};
-    bRows.forEach(r => { if (r.id) batchMap[String(r.id).trim()] = String(r.name || '').trim(); });
+    bRows.forEach(r => {
+      const id = String(r.id || '').trim();
+      if (id) batchMap[id] = String(r.name || '').trim();
+    });
 
     const subjectMap = {};
-    sRows.forEach(r => { if (r.id && r.name) subjectMap[String(r.id).trim()] = String(r.name).trim(); });
+    sRows.forEach(r => {
+      const id = String(r.id || '').trim();
+      if (id) subjectMap[id] = String(r.name || '').trim();
+    });
 
     const teacherMap = {};
     uRows.forEach(r => {
+      const uname = String(r.username || '').trim().toLowerCase();
+      const uid = String(r.id || '').trim().toLowerCase();
       const actualName = String(r.name || '').trim();
-      if (r.username && actualName) teacherMap[String(r.username).trim().toLowerCase()] = actualName;
-      if (r.id && actualName) teacherMap[String(r.id).trim().toLowerCase()] = actualName;
+      if (uname && actualName) teacherMap[uname] = actualName;
+      if (uid && actualName) teacherMap[uid] = actualName;
     });
 
     const admRow = aRows[0];
@@ -154,19 +179,26 @@ router.get('/my-attendance', async (req, res) => {
       .filter(r => {
         const dStr = String(r.date || '').trim();
         if (!dStr) return false;
+
         const parts = dStr.split(/[-/\s]/);
         if (parts.length < 3) return false;
 
         let d = 0, m = 0, y = 0;
         if (parts[0].length === 4) {
-          y = parseInt(parts[0], 10); m = parseInt(parts[1], 10); d = parseInt(parts[2], 10);
+          y = parseInt(parts[0], 10);
+          m = parseInt(parts[1], 10);
+          d = parseInt(parts[2], 10);
         } else {
-          d = parseInt(parts[0], 10); m = parseInt(parts[1], 10); y = parseInt(parts[2], 10);
+          d = parseInt(parts[0], 10);
+          m = parseInt(parts[1], 10);
+          y = parseInt(parts[2], 10);
         }
 
         if (selectedDate) {
-          return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` === selectedDate;
+          const normRowDate = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+          return normRowDate === selectedDate;
         }
+
         return m === selectedMonth && y === selectedYear;
       })
       .map(r => {
@@ -176,10 +208,13 @@ router.get('/my-attendance', async (req, res) => {
         else if (rawSt === 'a' || rawSt === 'absent') normStatus = 'absent';
         else if (rawSt === 'l' || rawSt === 'lv' || rawSt === 'leave' || rawSt === 'late') normStatus = 'leave';
 
+        const subId = String(r.subject_id || '').trim();
+        const savedUsername = String(r.user || '').trim().toLowerCase();
+
         return {
           date: r.date || '',
-          subject: subjectMap[String(r.subject_id || '').trim()] || '-',
-          teacher: teacherMap[String(r.user || '').trim().toLowerCase()] || '-',
+          subject: subjectMap[subId] || '-',
+          teacher: teacherMap[savedUsername] || (r.user || '-'),
           status: normStatus
         };
       })
@@ -191,7 +226,9 @@ router.get('/my-attendance', async (req, res) => {
       else if (rec.status === 'absent') stats.absent++;
       else if (rec.status === 'leave') stats.leave++;
     });
-    if (stats.total > 0) stats.percentage = Math.round((stats.present / stats.total) * 100);
+    if (stats.total > 0) {
+      stats.percentage = Math.round((stats.present / stats.total) * 100);
+    }
 
     const perms = getEffectiveStudentPerms(portalCfg, targetAdmNo);
     res.render('student_attendance', { student, records, stats, perms, selectedMonth, selectedYear, selectedDate });
@@ -200,41 +237,55 @@ router.get('/my-attendance', async (req, res) => {
   }
 });
 
+// ==========================================
 // 3. ADMIN STUDENT PORTAL CONTROL API
-router.get('/student-portal-control', requireAuth, (req, res) => res.redirect('/settings'));
+// ==========================================
+router.get('/student-portal-control', requireAuth, (req, res) => {
+  res.redirect('/settings');
+});
 
 router.post('/api/student-portal-control', requireAuth, async (req, res) => {
   try {
-    await pool.query('REPLACE INTO app_configs (config_key, config_json) VALUES ("portal_config", ?)', [JSON.stringify(req.body)]);
+    const jsonStr = JSON.stringify(req.body);
+    const [existing] = await pool.query('SELECT config_key FROM app_configs WHERE config_key = "portal_config"');
+
+    if (existing.length > 0) {
+      await pool.query('UPDATE app_configs SET config_json = ? WHERE config_key = "portal_config"', [jsonStr]);
+    } else {
+      await pool.query('INSERT INTO app_configs (config_key, config_json) VALUES ("portal_config", ?)', [jsonStr]);
+    }
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
+// ==========================================
 // 4. STUDENT ADMISSION FORM & SELF-UPDATE
+// ==========================================
 router.get('/my-admission-form', async (req, res) => {
   if (!req.session || !req.session.student) return res.redirect('/student-login');
   const targetAdmNo = String(req.session.student.admission_no || '').trim();
 
   try {
-    const portalCfg = await getPortalConfig();
+    const [[aRows], [bRows], portalCfg, formTpl] = await Promise.all([
+      pool.query('SELECT * FROM admissions WHERE LOWER(TRIM(admission_no)) = ?', [targetAdmNo.toLowerCase()]),
+      pool.query('SELECT * FROM batches'),
+      getConfigJson('portal_config', DEFAULT_PORTAL_CFG),
+      getConfigJson('form_config', {})
+    ]);
+
     const perms = getEffectiveStudentPerms(portalCfg, targetAdmNo);
     if (!perms.showForm) {
       return res.status(403).send('<h3 style="font-family:sans-serif;text-align:center;margin-top:40px;">Admission Form view is currently disabled by Administrator.</h3>');
     }
-
-    const [[aRows], [bRows], [cfgRows]] = await Promise.all([
-      pool.query('SELECT * FROM admissions WHERE LOWER(TRIM(admission_no)) = ?', [targetAdmNo.toLowerCase()]),
-      pool.query('SELECT * FROM batches'),
-      pool.query('SELECT config_json FROM app_configs WHERE config_key = "form_config"')
-    ]);
 
     if (aRows.length === 0) return res.status(404).send('Admission record not found!');
     const admRow = aRows[0];
 
     const batchMap = {};
     bRows.forEach(r => { batchMap[r.id] = r.name; });
+
     const rawBatchIds = String(admRow.batch_id || '').split(',').map(id => id.trim()).filter(Boolean);
     const batchNames = rawBatchIds.map(id => batchMap[id]).filter(Boolean).join(', ') || 'N/A';
 
@@ -256,16 +307,11 @@ router.get('/my-admission-form', async (req, res) => {
       is_muthallim: admRow.is_muthallim || 'no',
       prev_institution: admRow.prev_institution || '',
       prev_place: admRow.prev_place || '',
-      school_class: '',
-      madrasa_class: '',
+      school_class: admRow.school_class || '',
+      madrasa_class: admRow.madrasa_class || '',
       batch_name: batchNames,
       created_at: admRow.created_at || ''
     };
-
-    let formTpl = {};
-    if (cfgRows.length > 0 && cfgRows[0].config_json) {
-      try { formTpl = JSON.parse(cfgRows[0].config_json); } catch (e) {}
-    }
 
     const branding = getBrandingUrls();
     res.render('student_application_print', { student, branding, formTpl, perms });
@@ -279,14 +325,21 @@ router.post('/api/my-admission-update', studentPhotoUpload.single('photo'), asyn
   const targetAdmNo = String(req.session.student.admission_no || '').trim();
 
   try {
-    const portalCfg = await getPortalConfig();
+    const portalCfg = await getConfigJson('portal_config', DEFAULT_PORTAL_CFG);
     const perms = getEffectiveStudentPerms(portalCfg, targetAdmNo);
-    if (!perms.allowEdit) return res.status(403).json({ success: false, error: 'Editing is disabled by teacher.' });
+
+    if (!perms.allowEdit) {
+      return res.status(403).json({ success: false, error: 'Editing is disabled by teacher.' });
+    }
+
+    const [rows] = await pool.query('SELECT admission_no FROM admissions WHERE LOWER(TRIM(admission_no)) = ?', [targetAdmNo.toLowerCase()]);
+    if (rows.length === 0) return res.status(404).json({ success: false, error: 'Student not found' });
+    const exactAdmNo = rows[0].admission_no;
 
     const editableKeys = [
       'full_name', 'dob', 'father_name', 'phone', 'guardian_phone',
       'aadhaar_no', 'address', 'place', 'pin', 'district', 'state',
-      'is_muthallim', 'prev_institution', 'prev_place'
+      'school_class', 'madrasa_class', 'is_muthallim', 'prev_institution', 'prev_place'
     ];
 
     const updates = [];
@@ -305,8 +358,23 @@ router.post('/api/my-admission-update', studentPhotoUpload.single('photo'), asyn
     }
 
     if (updates.length > 0) {
-      params.push(targetAdmNo.toLowerCase());
-      await pool.query(`UPDATE admissions SET ${updates.join(', ')} WHERE LOWER(TRIM(admission_no)) = ?`, params);
+      params.push(exactAdmNo);
+      await pool.query(`UPDATE admissions SET ${updates.join(', ')} WHERE admission_no = ?`, params);
+
+      // students ടേബിളിലും പേര്, ഫോൺ, ജനനത്തീയതി എന്നിവ ഉണ്ടെങ്കിൽ അപ്ഡേറ്റ് ചെയ്യുന്നു
+      const studentSyncKeys = ['full_name', 'dob', 'phone'];
+      const stUpdates = [];
+      const stParams = [];
+      studentSyncKeys.forEach(k => {
+        if (perms.allowedFields.includes(k) && req.body[k] !== undefined) {
+          stUpdates.push(`${k} = ?`);
+          stParams.push(String(req.body[k]).trim());
+        }
+      });
+      if (stUpdates.length > 0) {
+        stParams.push(exactAdmNo);
+        await pool.query(`UPDATE students SET ${stUpdates.join(', ')} WHERE admission_no = ?`, stParams);
+      }
     }
 
     res.json({ success: true });
@@ -315,29 +383,32 @@ router.post('/api/my-admission-update', studentPhotoUpload.single('photo'), asyn
   }
 });
 
+// ==========================================
 // 5. STUDENT ID CARD & LOGOUT
+// ==========================================
 router.get('/my-id-card', async (req, res) => {
   if (!req.session || !req.session.student) return res.redirect('/student-login');
   const targetAdmNo = String(req.session.student.admission_no || '').trim();
 
   try {
-    const portalCfg = await getPortalConfig();
+    const [[aRows], [bRows], portalCfg, idTpl] = await Promise.all([
+      pool.query('SELECT * FROM admissions WHERE LOWER(TRIM(admission_no)) = ?', [targetAdmNo.toLowerCase()]),
+      pool.query('SELECT * FROM batches'),
+      getConfigJson('portal_config', DEFAULT_PORTAL_CFG),
+      getConfigJson('id_config', {})
+    ]);
+
     const perms = getEffectiveStudentPerms(portalCfg, targetAdmNo);
     if (!perms.showIdCard) {
       return res.status(403).send('<h3 style="font-family:sans-serif;text-align:center;margin-top:40px;">ID Card view is currently disabled by Administrator.</h3>');
     }
-
-    const [[aRows], [bRows], [cfgRows]] = await Promise.all([
-      pool.query('SELECT * FROM admissions WHERE LOWER(TRIM(admission_no)) = ?', [targetAdmNo.toLowerCase()]),
-      pool.query('SELECT * FROM batches'),
-      pool.query('SELECT config_json FROM app_configs WHERE config_key = "id_config"')
-    ]);
 
     if (aRows.length === 0) return res.status(404).send('Student record not found!');
     const admRow = aRows[0];
 
     const batchMap = {};
     bRows.forEach(r => { batchMap[r.id] = r.name; });
+
     const rawB = String(admRow.batch_id || '').split(',').map(x => x.trim()).filter(Boolean);
     const batchNames = rawB.map(id => batchMap[id]).filter(Boolean);
 
@@ -356,19 +427,16 @@ router.get('/my-id-card', async (req, res) => {
       pin: admRow.pin || '',
       district: admRow.district || '',
       state: admRow.state || '',
-      school_class: '',
-      madrasa_class: '',
+      school_class: admRow.school_class || '',
+      madrasa_class: admRow.madrasa_class || '',
       main_batch_name: batchNames[0] || 'No Batch',
       batch_name: batchNames.join(', ') || 'No Batch',
       created_at: admRow.created_at || ''
     };
 
-    let idTpl = {};
-    if (cfgRows.length > 0 && cfgRows[0].config_json) {
-      try { idTpl = JSON.parse(cfgRows[0].config_json); } catch (e) {}
-    }
-
+    const { getIdBrandingUrls } = require('../config/upload');
     const idBranding = typeof getIdBrandingUrls === 'function' ? getIdBrandingUrls() : getBrandingUrls();
+
     res.render('student_id_card', { student, idBranding, idTpl });
   } catch (err) {
     res.status(500).send('Error loading ID Card: ' + err.message);
@@ -380,41 +448,51 @@ router.get('/student-logout', (req, res) => {
   res.redirect('/student-login');
 });
 
-// 6. STUDENT SELF PASSWORD CHANGE
+// ==========================================
+// 6. STUDENT SELF PASSWORD CHANGE (WITH CURRENT PASSWORD CHECK)
+// ==========================================
 router.post('/api/my-password-change', async (req, res) => {
-  if (!req.session || !req.session.student) return res.status(401).json({ success: false, error: 'Unauthorized' });
-
+  if (!req.session || !req.session.student) {
+    return res.status(401).json({ success: false, error: 'Unauthorized' });
+  }
   const targetAdmNo = String(req.session.student.admission_no || '').trim();
   const currentPassword = String(req.body.current_password || '').trim();
   const newPassword = String(req.body.new_password || '').trim();
 
-  if (!currentPassword) return res.status(400).json({ success: false, error: 'Please enter your current password.' });
-  if (!newPassword || newPassword.length < 4) return res.status(400).json({ success: false, error: 'New password must be at least 4 characters.' });
+  if (!currentPassword) {
+    return res.status(400).json({ success: false, error: 'Please enter your current password.' });
+  }
+  if (!newPassword || newPassword.length < 4) {
+    return res.status(400).json({ success: false, error: 'New password must be at least 4 characters.' });
+  }
 
   try {
-    const portalCfg = await getPortalConfig();
+    const portalCfg = await getConfigJson('portal_config', DEFAULT_PORTAL_CFG);
     const perms = getEffectiveStudentPerms(portalCfg, targetAdmNo);
-    if (!perms.allowPasswordChange) return res.status(403).json({ success: false, error: 'Password change is disabled by teacher.' });
+
+    if (!perms.allowPasswordChange) {
+      return res.status(403).json({ success: false, error: 'Password change is disabled by teacher.' });
+    }
 
     const [rows] = await pool.query('SELECT * FROM admissions WHERE LOWER(TRIM(admission_no)) = ?', [targetAdmNo.toLowerCase()]);
     if (rows.length === 0) return res.status(404).json({ success: false, error: 'Student not found' });
 
     const row = rows[0];
     const actualAdmNo = String(row.admission_no || '').trim();
-    const savedSecret = String(row.password || '').trim();
+    const savedSecret = String(row.password_hash || row.password || '').trim();
 
     let isCurrentMatch = false;
-    if (savedSecret.startsWith('$2a$') || savedSecret.startsWith('$2b$') || savedSecret.startsWith('$2y$')) {
-      isCurrentMatch = await bcrypt.compare(currentPassword, savedSecret);
-    } else if (savedSecret !== '') {
-      isCurrentMatch = (currentPassword === savedSecret);
+    if (savedSecret !== '') {
+      isCurrentMatch = await verifyPassword(currentPassword, savedSecret);
     } else {
       isCurrentMatch = (currentPassword.toLowerCase() === actualAdmNo.toLowerCase());
     }
 
-    if (!isCurrentMatch) return res.status(400).json({ success: false, error: 'Current password is incorrect!' });
+    if (!isCurrentMatch) {
+      return res.status(400).json({ success: false, error: 'Current password is incorrect!' });
+    }
 
-    const hashed = await bcrypt.hash(newPassword, 10);
+    const hashed = await hashPassword(newPassword);
     await pool.query('UPDATE admissions SET password = ? WHERE admission_no = ?', [hashed, actualAdmNo]);
     await pool.query('UPDATE students SET password = ? WHERE admission_no = ?', [hashed, actualAdmNo]);
 
