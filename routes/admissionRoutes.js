@@ -451,7 +451,13 @@ router.post('/api/id-card-branding', requireAuth, checkAdmission, idBrandingUplo
 
 router.post('/api/id-card-template', requireAuth, checkAdmission, async (req, res) => {
   try {
-    await pool.query('REPLACE INTO app_configs (config_key, config_json) VALUES ("id_config", ?)', [JSON.stringify(req.body)]);
+    const jsonStr = JSON.stringify(req.body);
+    const [existing] = await pool.query('SELECT config_key FROM app_configs WHERE config_key = "id_config"');
+    if (existing.length > 0) {
+      await pool.query('UPDATE app_configs SET config_json = ? WHERE config_key = "id_config"', [jsonStr]);
+    } else {
+      await pool.query('INSERT INTO app_configs (config_key, config_json) VALUES ("id_config", ?)', [jsonStr]);
+    }
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -460,11 +466,16 @@ router.post('/api/id-card-template', requireAuth, checkAdmission, async (req, re
 
 router.post('/api/admission-form-template', requireAuth, checkAdmission, async (req, res) => {
   try {
-    await pool.query('REPLACE INTO app_configs (config_key, config_json) VALUES ("form_config", ?)', [JSON.stringify(req.body)]);
+    const jsonStr = JSON.stringify(req.body);
+    const [existing] = await pool.query('SELECT config_key FROM app_configs WHERE config_key = "form_config"');
+    if (existing.length > 0) {
+      await pool.query('UPDATE app_configs SET config_json = ? WHERE config_key = "form_config"', [jsonStr]);
+    } else {
+      await pool.query('INSERT INTO app_configs (config_key, config_json) VALUES ("form_config", ?)', [jsonStr]);
+    }
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-
 module.exports = router;

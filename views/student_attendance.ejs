@@ -279,7 +279,7 @@
       text-decoration: none;
     }
 
-    /* Quick Instant Filter Bar (Subject + Status Pills) */
+    /* Quick Instant Filter Bar (Batch + Subject + Status Pills) */
     .quick-filter-bar {
       background: var(--surface);
       padding: 8px 12px;
@@ -291,6 +291,12 @@
       flex-wrap: wrap;
       gap: 8px;
       margin-bottom: 10px;
+    }
+    .dropdown-group {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
     }
     .status-pills {
       display: flex;
@@ -402,7 +408,8 @@
       .stat-box span { font-size: 9px; letter-spacing: 0; }
       .att-boxes-grid { grid-template-columns: repeat(3, 1fr); gap: 5px; }
       .quick-filter-bar { flex-direction: column; align-items: stretch; }
-      #subjectFilterSelect { width: 100%; }
+      .dropdown-group { width: 100%; }
+      #batchFilterSelect, #subjectFilterSelect { flex: 1; min-width: 0; }
     }
   </style>
 </head>
@@ -433,7 +440,7 @@
 
           <div class="student-heading">
             <h2><%= student.full_name %></h2>
-            <span class="batch-tag"><%= student.main_batch_name %></span>
+            <span class="batch-tag"><%= student.batch_name || student.main_batch_name %></span>
           </div>
         </div>
 
@@ -535,17 +542,27 @@
       </div>
     </form>
 
-    <!-- Subject & Status Filter Bar -->
+    <!-- Batch, Subject & Status Filter Bar -->
     <% if (records.length > 0) { 
+         const uniqueBatches = [...new Set(records.map(r => r.batch).filter(b => b && b !== 'General'))].sort();
          const uniqueSubjects = [...new Set(records.map(r => r.subject).filter(s => s && s !== '-'))].sort();
     %>
       <div class="quick-filter-bar">
-        <select id="subjectFilterSelect" onchange="applyClientFilters()">
-          <option value="all">All Subjects (<%= records.length %>)</option>
-          <% uniqueSubjects.forEach(sub => { %>
-            <option value="<%= sub %>"><%= sub %></option>
-          <% }) %>
-        </select>
+        <div class="dropdown-group">
+          <select id="batchFilterSelect" onchange="applyClientFilters()">
+            <option value="all">All Batches</option>
+            <% uniqueBatches.forEach(b => { %>
+              <option value="<%= b %>"><%= b %></option>
+            <% }) %>
+          </select>
+
+          <select id="subjectFilterSelect" onchange="applyClientFilters()">
+            <option value="all">All Subjects (<%= records.length %>)</option>
+            <% uniqueSubjects.forEach(sub => { %>
+              <option value="<%= sub %>"><%= sub %></option>
+            <% }) %>
+          </select>
+        </div>
 
         <div class="status-pills">
           <button type="button" class="status-pill active-all" data-status="all" onclick="setStatusFilter('all')">All</button>
@@ -567,8 +584,9 @@
           <% records.forEach(r => { %>
             <div class="att-mini-box <%= r.status %>" 
                  data-status="<%= r.status %>" 
+                 data-batch="<%= r.batch || 'General' %>"
                  data-subject="<%= r.subject %>"
-                 title="<%= r.date %> | <%= r.subject %> | <%= r.teacher %>">
+                 title="<%= r.date %> | <%= r.batch || '' %> | <%= r.subject %> | <%= r.teacher %>">
               <div class="mini-top">
                 <span class="mini-date"><%= r.date %></span>
                 <span class="mini-tag"><%= r.status === 'present' ? 'P' : (r.status === 'absent' ? 'A' : 'L') %></span>
@@ -579,7 +597,7 @@
           <% }) %>
         </div>
         <div id="noFilteredMsg" style="display:none; text-align: center; color: #64748b; padding: 20px; font-size: 13px;">
-          No matching records for selected subject/status filter.
+          No matching records for selected batch/subject/status filter.
         </div>
       <% } %>
     </div>
@@ -625,23 +643,28 @@
     }
 
     function applyClientFilters() {
+      const batchSelect = document.getElementById('batchFilterSelect');
+      const selectedBatch = batchSelect ? batchSelect.value : 'all';
+
       const subSelect = document.getElementById('subjectFilterSelect');
       const selectedSub = subSelect ? subSelect.value : 'all';
+
       const boxes = document.querySelectorAll('#attBoxesGrid .att-mini-box');
       const noMsg = document.getElementById('noFilteredMsg');
 
       let visibleCount = 0;
-      let pCount = 0, aCount = 0, lCount = 0, subTotal = 0;
+      let pCount = 0, aCount = 0, lCount = 0, filteredTotal = 0;
 
       boxes.forEach(box => {
+        const boxBatch = box.dataset.batch || '';
         const boxSub = box.dataset.subject || '';
         const boxStatus = box.dataset.status || '';
 
+        const matchBatch = (selectedBatch === 'all' || boxBatch === selectedBatch);
         const matchSub = (selectedSub === 'all' || boxSub === selectedSub);
 
-        // തിരഞ്ഞെടുത്ത സബ്ജക്റ്റിന്റെ ആകെ കണക്ക് എടുക്കുന്നു
-        if (matchSub) {
-          subTotal++;
+        if (matchBatch && matchSub) {
+          filteredTotal++;
           if (boxStatus === 'present') pCount++;
           else if (boxStatus === 'absent') aCount++;
           else if (boxStatus === 'leave') lCount++;
@@ -649,7 +672,7 @@
 
         const matchStatus = (currentStatusFilter === 'all' || boxStatus === currentStatusFilter);
 
-        if (matchSub && matchStatus) {
+        if (matchBatch && matchSub && matchStatus) {
           box.style.display = 'flex';
           visibleCount++;
         } else {
@@ -657,7 +680,6 @@
         }
       });
 
-      // മുകളിലെ Stats കാർഡുകൾ സബ്ജക്റ്റ് അനുസരിച്ച് അപ്ഡേറ്റ് ചെയ്യുന്നു
       const elP = document.getElementById('statPresent');
       const elA = document.getElementById('statAbsent');
       const elL = document.getElementById('statLeave');
@@ -666,7 +688,7 @@
       if (elP) elP.innerText = pCount;
       if (elA) elA.innerText = aCount;
       if (elL) elL.innerText = lCount;
-      if (elPct) elPct.innerText = subTotal > 0 ? Math.round((pCount / subTotal) * 100) + '%' : '0%';
+      if (elPct) elPct.innerText = filteredTotal > 0 ? Math.round((pCount / filteredTotal) * 100) + '%' : '0%';
 
       if (noMsg) {
         noMsg.style.display = visibleCount === 0 ? 'block' : 'none';
