@@ -213,10 +213,11 @@ body {
   padding: 28px 12px;
 }
 
-/* 4. Responsive Grid System */
+/* 4. Responsive Grid System with Max-Width Cards */
 .cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(130px, 165px));
+  justify-content: start;
   gap: 12px;
   width: 100%;
 }
@@ -224,6 +225,8 @@ body {
 /* 5. Individual Student Cards */
 .student-card {
   position: relative;
+  width: 100%;
+  max-width: 165px;
   min-width: 0;
   overflow: hidden;
   border-radius: 10px;
@@ -252,19 +255,21 @@ body {
 .student-card .student-name {
   font-size: 12.5px;
   font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.25;
+  white-space: normal;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
   max-width: 100%;
 }
 
 .student-batch-sub {
   font-size: 11px;
   color: var(--text-muted);
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  margin-top: 3px;
+  line-height: 1.2;
+  white-space: normal;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
 }
 
 /* P / A / L Badge */
@@ -411,7 +416,8 @@ body {
   }
 
   .student-card {
-    padding: 14px 4px 10px;
+    max-width: 100%;
+    padding: 14px 6px 10px;
   }
 
   .student-card .roll-no {
@@ -420,5 +426,6 @@ body {
 
   .student-card .student-name {
     font-size: 11px;
+    line-height: 1.25;
   }
 }
