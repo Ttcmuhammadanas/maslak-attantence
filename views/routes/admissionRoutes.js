@@ -2,17 +2,58 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const router = express.Router();
-const { getSheet, generateNextAdmissionNo } = require('../config/sheets');
+const { pool, generateNextAdmissionNo } = require('../config/db');
 const {
   uploadDir, admUploads, brandingUpload, idBrandingUpload,
   getBrandingUrls, getIdBrandingUrls
 } = require('../config/upload');
 const { requireAuth, requireStaffOrOwnStudent, checkAdmission, hashPassword } = require('../middleware/auth');
 
-// Public Online Admission Portal
+async function upsertAppConfig(key, objData) {
+  const jsonStr = JSON.stringify(objData);
+  const [existing] = await pool.query('SELECT config_key FROM app_configs WHERE config_key = ?', [key]);
+  if (existing.length > 0) {
+    await pool.query('UPDATE app_configs SET config_json = ? WHERE config_key = ?', [jsonStr, key]);
+  } else {
+    await pool.query('INSERT INTO app_configs (config_key, config_json) VALUES (?, ?)', [key, jsonStr]);
+  }
+}
+
+async function getDbBranding(key, fallbackFn) {
+  const fallback = fallbackFn ? fallbackFn() : { headerUrl: '', footerUrl: '' };
+  try {
+    const [rows] = await pool.query('SELECT config_json FROM app_configs WHERE config_key = ?', [key]);
+    if (rows.length > 0 && rows[0].config_json) {
+      const dbData = JSON.parse(rows[0].config_json);
+      return {
+        headerUrl: dbData.headerUrl || fallback.headerUrl || '',
+        footerUrl: dbData.footerUrl || fallback.footerUrl || ''
+      };
+    }
+  } catch (e) {}
+  return fallback;
+}
+
+// Convert uploaded file to Base64 Data URL (Max 1 MB) and remove temporary disk file
+function fileToBase64(fileObj) {
+  if (!fileObj || !fileObj.path) return '';
+  if (fileObj.size > 1 * 1024 * 1024) {
+    try { fs.unlinkSync(fileObj.path); } catch (e) {}
+    throw new Error('File size must be under 1 MB!');
+  }
+  try {
+    const b64 = fs.readFileSync(fileObj.path).toString('base64');
+    const dataUrl = `data:${fileObj.mimetype};base64,${b64}`;
+    try { fs.unlinkSync(fileObj.path); } catch (e) {}
+    return dataUrl;
+  } catch (e) {
+    return '';
+  }
+}
+
 router.get('/apply', async (req, res) => {
   try {
-    const branding = getBrandingUrls();
+    const branding = await getDbBranding('form_branding', getBrandingUrls);
     res.render('apply_admission', { branding });
   } catch (err) {
     res.status(500).send('Error loading admission form: ' + err.message);
@@ -43,39 +84,23 @@ router.post('/api/public-admissions', admUploads, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Please upload both Student Photo and Aadhaar Document!' });
     }
 
-    const onlineSheet = await getSheet('online_admissions');
-    if (!onlineSheet) {
-      return res.status(500).json({ success: false, error: 'Please create the "online_admissions" tab in your Google Sheet!' });
-    }
-
     const appId = `APP-${Date.now()}`;
-    const photoPath = `/uploads/${req.files.photo[0].filename}`;
-    const aadhaarPath = `/uploads/${req.files.aadhaar_doc[0].filename}`;
+    const photoDataUrl = fileToBase64(req.files.photo[0]);
+    const aadhaarDataUrl = fileToBase64(req.files.aadhaar_doc[0]);
     const hashedPassword = await hashPassword(password);
 
-    await onlineSheet.addRow({
-      app_id: appId,
-      full_name: full_name.trim(),
-      dob: String(dob).trim(),
-      father_name: father_name.trim(),
-      address: address.trim(),
-      place: place.trim(),
-      pin: String(pin).trim(),
-      district: district.trim(),
-      state: state.trim(),
-      is_muthallim: is_muthallim === 'yes' ? 'yes' : 'no',
-      prev_institution: is_muthallim === 'yes' ? prev_institution.trim() : '',
-      prev_place: is_muthallim === 'yes' ? prev_place.trim() : '',
-      school_class: String(school_class).trim(),
-      madrasa_class: String(madrasa_class).trim(),
-      aadhaar_no: String(aadhaar_no).trim(),
-      aadhaar_file: aadhaarPath,
-      photo_file: photoPath,
-      phone: String(phone).trim(),
-      guardian_phone: String(guardian_phone).trim(),
-      password: hashedPassword,
-      created_at: new Date().toISOString().split('T')[0]
-    });
+    await pool.query(
+      `INSERT INTO online_admissions (app_id, full_name, dob, father_name, address, place, pin, district, state, is_muthallim, prev_institution, prev_place, school_class, madrasa_class, aadhaar_no, aadhaar_file, photo_file, phone, guardian_phone, password, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        appId, full_name.trim(), String(dob).trim(), father_name.trim(), address.trim(), place.trim(),
+        String(pin).trim(), district.trim(), state.trim(), is_muthallim === 'yes' ? 'yes' : 'no',
+        is_muthallim === 'yes' ? prev_institution.trim() : '', is_muthallim === 'yes' ? prev_place.trim() : '',
+        String(school_class).trim(), String(madrasa_class).trim(), String(aadhaar_no).trim(),
+        aadhaarDataUrl, photoDataUrl, String(phone).trim(), String(guardian_phone).trim(), hashedPassword,
+        new Date().toISOString().split('T')[0]
+      ]
+    );
 
     res.json({ success: true, app_id: appId });
   } catch (err) {
@@ -83,56 +108,30 @@ router.post('/api/public-admissions', admUploads, async (req, res) => {
   }
 });
 
-// Staff Approve Online Application
 router.post('/api/online-admissions/:appId/approve', requireAuth, checkAdmission, async (req, res) => {
   try {
     const targetAppId = String(req.params.appId).trim();
-    const onlineSheet = await getSheet('online_admissions');
-    const admSheet = await getSheet('admissions');
-    const stuSheet = await getSheet('students');
+    const [oRows] = await pool.query('SELECT * FROM online_admissions WHERE app_id = ?', [targetAppId]);
+    if (oRows.length === 0) return res.status(404).json({ success: false, error: 'Online application not found!' });
 
-    if (!onlineSheet) return res.status(404).json({ success: false, error: 'online_admissions sheet not found!' });
+    const appRow = oRows[0];
+    const permanentAdmNo = await generateNextAdmissionNo();
+    const finalPassword = appRow.password || await hashPassword(permanentAdmNo);
 
-    const [oRows, aRows, sRows] = await Promise.all([
-      onlineSheet.getRows(),
-      admSheet.getRows(),
-      stuSheet.getRows()
-    ]);
+    await pool.query(
+      `INSERT INTO admissions (admission_no, roll_no, full_name, dob, father_name, address, place, pin, district, state, is_muthallim, prev_institution, prev_place, aadhaar_no, aadhaar_file, photo_file, phone, guardian_phone, batch_id, password, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        permanentAdmNo, '', appRow.full_name || '', appRow.dob || '', appRow.father_name || '',
+        appRow.address || '', appRow.place || '', appRow.pin || '', appRow.district || '', appRow.state || '',
+        appRow.is_muthallim || 'no', appRow.prev_institution || '', appRow.prev_place || '',
+        appRow.aadhaar_no || '', appRow.aadhaar_file || '', appRow.photo_file || '',
+        appRow.phone || '', appRow.guardian_phone || '', '', finalPassword, 'pending',
+        new Date().toISOString().split('T')[0]
+      ]
+    );
 
-    const appRow = oRows.find(r => String(r.get('app_id') || '').trim() === targetAppId);
-    if (!appRow) return res.status(404).json({ success: false, error: 'Online application not found!' });
-
-    const permanentAdmNo = generateNextAdmissionNo(aRows, sRows);
-    const finalPassword = appRow.get('password') || await hashPassword(permanentAdmNo);
-
-    await admSheet.addRow({
-      admission_no: permanentAdmNo,
-      roll_no: '',
-      full_name: appRow.get('full_name') || '',
-      dob: appRow.get('dob') || '',
-      father_name: appRow.get('father_name') || '',
-      address: appRow.get('address') || '',
-      place: appRow.get('place') || '',
-      pin: appRow.get('pin') || '',
-      district: appRow.get('district') || '',
-      state: appRow.get('state') || '',
-      is_muthallim: appRow.get('is_muthallim') || 'no',
-      prev_institution: appRow.get('prev_institution') || '',
-      prev_place: appRow.get('prev_place') || '',
-      school_class: appRow.get('school_class') || '',
-      madrasa_class: appRow.get('madrasa_class') || '',
-      aadhaar_no: appRow.get('aadhaar_no') || '',
-      aadhaar_file: appRow.get('aadhaar_file') || '',
-      photo_file: appRow.get('photo_file') || '',
-      phone: appRow.get('phone') || '',
-      guardian_phone: appRow.get('guardian_phone') || '',
-      batch_id: '',
-      password: finalPassword,
-      status: 'pending',
-      created_at: new Date().toISOString().split('T')[0]
-    });
-
-    await appRow.delete();
+    await pool.query('DELETE FROM online_admissions WHERE app_id = ?', [targetAppId]);
     res.json({ success: true, admission_no: permanentAdmNo });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -141,191 +140,142 @@ router.post('/api/online-admissions/:appId/approve', requireAuth, checkAdmission
 
 router.delete('/api/online-admissions/:appId', requireAuth, checkAdmission, async (req, res) => {
   try {
-    const targetAppId = String(req.params.appId).trim();
-    const onlineSheet = await getSheet('online_admissions');
-    if (!onlineSheet) return res.status(404).json({ success: false, error: 'online_admissions sheet not found!' });
-
-    const oRows = await onlineSheet.getRows();
-    const appRow = oRows.find(r => String(r.get('app_id') || '').trim() === targetAppId);
-    if (appRow) await appRow.delete();
+    await pool.query('DELETE FROM online_admissions WHERE app_id = ?', [String(req.params.appId).trim()]);
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// Print Branding Upload
-router.post('/api/admission-branding', requireAuth, checkAdmission, brandingUpload, (req, res) => {
-  try {
-    if (req.files?.print_header?.[0]) {
-      fs.readdirSync(uploadDir)
-        .filter(f => f.startsWith('print_header.') && f !== req.files.print_header[0].filename)
-        .forEach(f => fs.unlinkSync(path.join(uploadDir, f)));
-    }
-    if (req.files?.print_footer?.[0]) {
-      fs.readdirSync(uploadDir)
-        .filter(f => f.startsWith('print_footer.') && f !== req.files.print_footer[0].filename)
-        .forEach(f => fs.unlinkSync(path.join(uploadDir, f)));
-    }
-    res.json({ success: true, ...getBrandingUrls() });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// Staff Admissions View
 router.get('/admissions', requireAuth, checkAdmission, async (req, res) => {
   try {
-    const admSheet = await getSheet('admissions');
-    const stuSheet = await getSheet('students');
-    const batchSheet = await getSheet('batches');
-    const onlineSheet = await getSheet('online_admissions');
-
-    if (!admSheet) return res.status(500).send('Please create the "admissions" tab in your Google Sheet.');
-
-    const [aRows, sRows, bRows, oRows] = await Promise.all([
-      admSheet.getRows(),
-      stuSheet.getRows(),
-      batchSheet.getRows(),
-      onlineSheet ? onlineSheet.getRows() : Promise.resolve([])
+    const [[aRows], [sRows], [bRows], [oRows], [cfgRows], nextAdmissionNo, branding] = await Promise.all([
+      pool.query('SELECT * FROM admissions WHERE TRIM(full_name) != ""'),
+      pool.query('SELECT admission_no, roll_no, batch_id FROM students'),
+      pool.query('SELECT * FROM batches'),
+      pool.query('SELECT * FROM online_admissions WHERE TRIM(full_name) != ""'),
+      pool.query('SELECT config_json FROM app_configs WHERE config_key = "form_config"'),
+      generateNextAdmissionNo(),
+      getDbBranding('form_branding', getBrandingUrls)
     ]);
 
     const batchMap = {};
     const batches = bRows.map(r => {
-      batchMap[r.get('id')] = r.get('name');
-      return { id: r.get('id'), name: r.get('name') };
+      batchMap[r.id] = r.name;
+      return { id: r.id, name: r.name };
     }).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
 
-    const nextAdmissionNo = generateNextAdmissionNo(aRows, sRows);
-
-    const allStudents = aRows
-      .filter(r => (r.get('full_name') || '').trim() !== '')
-      .map(r => {
-        const rawBatchIds = String(r.get('batch_id') || '').split(',').map(id => id.trim()).filter(Boolean);
-        const batchNamesList = rawBatchIds.map(id => batchMap[id]).filter(Boolean);
-
-        return {
-          admission_no: String(r.get('admission_no') || '').trim(),
-          roll_no: r.get('roll_no') || '',
-          full_name: r.get('full_name'),
-          dob: r.get('dob') || '',
-          father_name: r.get('father_name') || '',
-          phone: r.get('phone') || '',
-          guardian_phone: r.get('guardian_phone') || '',
-          aadhaar_no: r.get('aadhaar_no') || '',
-          aadhaar_file: r.get('aadhaar_file') || '',
-          photo_file: r.get('photo_file') || '',
-          address: r.get('address') || '',
-          place: r.get('place') || '',
-          pin: r.get('pin') || '',
-          district: r.get('district') || '',
-          state: r.get('state') || '',
-          is_muthallim: r.get('is_muthallim') || 'no',
-          prev_institution: r.get('prev_institution') || '',
-          prev_place: r.get('prev_place') || '',
-          school_class: r.get('school_class') || '',
-          madrasa_class: r.get('madrasa_class') || '',
-          batch_id: r.get('batch_id') || '',
-          batch_name: batchNamesList.join(', ') || 'No Batch',
-          status: (r.get('status') || 'pending').trim().toLowerCase()
+    const stuInfoMap = {};
+    sRows.forEach(r => {
+      const adm = String(r.admission_no || '').trim();
+      if (adm) {
+        stuInfoMap[adm] = {
+          roll_no: String(r.roll_no || '').trim(),
+          batch_id: String(r.batch_id || '').trim()
         };
-      })
-      .reverse();
+      }
+    });
 
-    const onlineApplications = oRows
-      .filter(r => (r.get('full_name') || '').trim() !== '')
-      .map((r, i) => ({
-        app_id: String(r.get('app_id') || `ROW-${i + 1}`).trim(),
-        full_name: r.get('full_name'),
-        dob: r.get('dob') || '',
-        father_name: r.get('father_name') || '',
-        phone: r.get('phone') || '',
-        guardian_phone: r.get('guardian_phone') || '',
-        aadhaar_no: r.get('aadhaar_no') || '',
-        aadhaar_file: r.get('aadhaar_file') || '',
-        photo_file: r.get('photo_file') || '',
-        address: r.get('address') || '',
-        place: r.get('place') || '',
-        pin: r.get('pin') || '',
-        district: r.get('district') || '',
-        state: r.get('state') || '',
-        is_muthallim: r.get('is_muthallim') || 'no',
-        prev_institution: r.get('prev_institution') || '',
-        prev_place: r.get('prev_place') || '',
-        school_class: r.get('school_class') || '',
-        madrasa_class: r.get('madrasa_class') || '',
-        created_at: r.get('created_at') || ''
-      }))
-      .reverse();
+    const allStudents = aRows.map(r => {
+      const admNo = String(r.admission_no || '').trim();
+      const effectiveBatchId = (stuInfoMap[admNo] && stuInfoMap[admNo].batch_id) || String(r.batch_id || '').trim();
+      const effectiveRollNo = (stuInfoMap[admNo] && stuInfoMap[admNo].roll_no) || String(r.roll_no || '').trim();
+      const rawBatchIds = effectiveBatchId.split(',').map(id => id.trim()).filter(Boolean);
+      const batchNamesList = rawBatchIds.map(id => batchMap[id]).filter(Boolean);
+
+      return {
+        admission_no: admNo,
+        roll_no: effectiveRollNo,
+        full_name: r.full_name,
+        dob: r.dob || '',
+        father_name: r.father_name || '',
+        phone: r.phone || '',
+        guardian_phone: r.guardian_phone || '',
+        aadhaar_no: r.aadhaar_no || '',
+        aadhaar_file: r.aadhaar_file || '',
+        photo_file: r.photo_file || '',
+        address: r.address || '',
+        place: r.place || '',
+        pin: r.pin || '',
+        district: r.district || '',
+        state: r.state || '',
+        is_muthallim: r.is_muthallim || 'no',
+        prev_institution: r.prev_institution || '',
+        prev_place: r.prev_place || '',
+        school_class: r.school_class || '',
+        madrasa_class: r.madrasa_class || '',
+        batch_id: effectiveBatchId,
+        batch_name: batchNamesList.join(', ') || 'No Batch',
+        status: (r.status || 'pending').trim().toLowerCase()
+      };
+    }).reverse();
+
+    const onlineApplications = oRows.map((r, i) => ({
+      app_id: String(r.app_id || `ROW-${i + 1}`).trim(),
+      full_name: r.full_name,
+      dob: r.dob || '',
+      father_name: r.father_name || '',
+      phone: r.phone || '',
+      guardian_phone: r.guardian_phone || '',
+      aadhaar_no: r.aadhaar_no || '',
+      aadhaar_file: r.aadhaar_file || '',
+      photo_file: r.photo_file || '',
+      address: r.address || '',
+      place: r.place || '',
+      pin: r.pin || '',
+      district: r.district || '',
+      state: r.state || '',
+      is_muthallim: r.is_muthallim || 'no',
+      prev_institution: r.prev_institution || '',
+      prev_place: r.prev_place || '',
+      school_class: r.school_class || '',
+      madrasa_class: r.madrasa_class || '',
+      created_at: r.created_at || ''
+    })).reverse();
 
     let savedFormTpl = {};
-    try {
-      const cfgSheet = await getSheet('form_config');
-      if (cfgSheet) {
-        const cfgRows = await cfgSheet.getRows();
-        if (cfgRows.length > 0 && cfgRows[0].get('config_json')) {
-          savedFormTpl = JSON.parse(cfgRows[0].get('config_json'));
-        }
-      }
-    } catch (e) {}
+    if (cfgRows.length > 0 && cfgRows[0].config_json) {
+      try { savedFormTpl = JSON.parse(cfgRows[0].config_json); } catch (e) {}
+    }
 
-    const branding = getBrandingUrls();
     res.render('admission', { batches, allStudents, onlineApplications, nextAdmissionNo, branding, savedFormTpl });
   } catch (err) {
     res.status(500).send("Database Error: " + err.message);
   }
 });
 
-// Create Staff Direct Admission (Roll No kept empty; assigned via Active Student List)
 router.post('/api/admissions', requireAuth, checkAdmission, admUploads, async (req, res) => {
   try {
     const {
       full_name, dob, father_name, phone, guardian_phone, aadhaar_no,
       address, place, pin, district, state, is_muthallim, prev_institution, prev_place,
-      school_class, madrasa_class, batch_id, password, status
+      password, status
     } = req.body;
 
-    if (!full_name || !dob) {
-      return res.status(400).json({ success: false, error: 'Full Name and Date of Birth are required!' });
-    }
+    if (!full_name || !dob) return res.status(400).json({ success: false, error: 'Full Name and Date of Birth are required!' });
 
-    const admSheet = await getSheet('admissions');
-    const stuSheet = await getSheet('students');
-    const [aRows, sRows] = await Promise.all([admSheet.getRows(), stuSheet.getRows()]);
-
-    const permanentAdmNo = generateNextAdmissionNo(aRows, sRows);
+    const permanentAdmNo = await generateNextAdmissionNo();
     const rawPass = password ? String(password).trim() : permanentAdmNo;
     const hashedPassword = await hashPassword(rawPass);
 
-    const photoPath = req.files?.photo?.[0] ? `/uploads/${req.files.photo[0].filename}` : '';
-    const aadhaarPath = req.files?.aadhaar_doc?.[0] ? `/uploads/${req.files.aadhaar_doc[0].filename}` : '';
+    const photoDataUrl = req.files?.photo?.[0] ? fileToBase64(req.files.photo[0]) : '';
+    const aadhaarDataUrl = req.files?.aadhaar_doc?.[0] ? fileToBase64(req.files.aadhaar_doc[0]) : '';
 
-    await admSheet.addRow({
-      admission_no: permanentAdmNo,
-      roll_no: '',
-      full_name: full_name.trim(),
-      dob: String(dob).trim(),
-      father_name: father_name ? father_name.trim() : '',
-      address: address ? address.trim() : '',
-      place: place ? place.trim() : '',
-      pin: pin ? String(pin).trim() : '',
-      district: district ? district.trim() : '',
-      state: state ? state.trim() : '',
-      is_muthallim: is_muthallim === 'yes' ? 'yes' : 'no',
-      prev_institution: (is_muthallim === 'yes' && prev_institution) ? prev_institution.trim() : '',
-      prev_place: (is_muthallim === 'yes' && prev_place) ? prev_place.trim() : '',
-      school_class: school_class ? String(school_class).trim() : '',
-      madrasa_class: madrasa_class ? String(madrasa_class).trim() : '',
-      aadhaar_no: aadhaar_no ? String(aadhaar_no).trim() : '',
-      aadhaar_file: aadhaarPath,
-      photo_file: photoPath,
-      phone: phone ? String(phone).trim() : '',
-      guardian_phone: guardian_phone ? String(guardian_phone).trim() : '',
-      batch_id: batch_id ? String(batch_id).trim() : '',
-      password: hashedPassword,
-      status: status === 'draft' ? 'draft' : 'pending',
-      created_at: new Date().toISOString().split('T')[0]
-    });
+    await pool.query(
+      `INSERT INTO admissions (admission_no, roll_no, full_name, dob, father_name, address, place, pin, district, state, is_muthallim, prev_institution, prev_place, aadhaar_no, aadhaar_file, photo_file, phone, guardian_phone, batch_id, password, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        permanentAdmNo, '', full_name.trim(), String(dob).trim(), father_name ? father_name.trim() : '',
+        address ? address.trim() : '', place ? place.trim() : '', pin ? String(pin).trim() : '',
+        district ? district.trim() : '', state ? state.trim() : '', is_muthallim === 'yes' ? 'yes' : 'no',
+        (is_muthallim === 'yes' && prev_institution) ? prev_institution.trim() : '',
+        (is_muthallim === 'yes' && prev_place) ? prev_place.trim() : '',
+        aadhaar_no ? String(aadhaar_no).trim() : '', aadhaarDataUrl, photoDataUrl,
+        phone ? String(phone).trim() : '', guardian_phone ? String(guardian_phone).trim() : '',
+        '', hashedPassword, status === 'draft' ? 'draft' : 'pending',
+        new Date().toISOString().split('T')[0]
+      ]
+    );
 
     res.json({ success: true, admission_no: permanentAdmNo });
   } catch (err) {
@@ -333,61 +283,45 @@ router.post('/api/admissions', requireAuth, checkAdmission, admUploads, async (r
   }
 });
 
-// Edit Admission (Preserves existing roll_no without modifying it)
 router.put('/api/admissions/:admNo', requireAuth, checkAdmission, admUploads, async (req, res) => {
   try {
     const targetAdmNo = String(req.params.admNo).trim();
     const {
       full_name, dob, father_name, phone, guardian_phone, aadhaar_no,
       address, place, pin, district, state, is_muthallim, prev_institution, prev_place,
-      school_class, madrasa_class, batch_id, password, status
+      password, status
     } = req.body;
 
-    const admSheet = await getSheet('admissions');
-    const stuSheet = await getSheet('students');
-    const [aRows, sRows] = await Promise.all([admSheet.getRows(), stuSheet.getRows()]);
+    const [aRows] = await pool.query('SELECT * FROM admissions WHERE admission_no = ?', [targetAdmNo]);
+    if (aRows.length === 0) return res.status(404).json({ success: false, error: 'Admission record not found!' });
+    const admRow = aRows[0];
 
-    const admRow = aRows.find(r => String(r.get('admission_no')).trim() === targetAdmNo);
-    if (!admRow) return res.status(404).json({ success: false, error: 'Admission record not found!' });
+    const photoDataUrl = req.files?.photo?.[0] ? fileToBase64(req.files.photo[0]) : admRow.photo_file;
+    const aadhaarDataUrl = req.files?.aadhaar_doc?.[0] ? fileToBase64(req.files.aadhaar_doc[0]) : admRow.aadhaar_file;
+    const newPassword = (password && password.trim() !== '') ? await hashPassword(password) : admRow.password;
+    const finalStatus = status || admRow.status;
 
-    const photoPath = req.files?.photo?.[0] ? `/uploads/${req.files.photo[0].filename}` : admRow.get('photo_file');
-    const aadhaarPath = req.files?.aadhaar_doc?.[0] ? `/uploads/${req.files.aadhaar_doc[0].filename}` : admRow.get('aadhaar_file');
+    await pool.query(
+      `UPDATE admissions SET full_name=?, dob=?, father_name=?, phone=?, guardian_phone=?, aadhaar_no=?,
+       address=?, place=?, pin=?, district=?, state=?, is_muthallim=?, prev_institution=?, prev_place=?,
+       password=?, status=?, photo_file=?, aadhaar_file=? WHERE admission_no=?`,
+      [
+        full_name.trim(), String(dob).trim(), father_name ? father_name.trim() : '',
+        phone ? String(phone).trim() : '', guardian_phone ? String(guardian_phone).trim() : '',
+        aadhaar_no ? String(aadhaar_no).trim() : '', address ? address.trim() : '',
+        place ? place.trim() : '', pin ? String(pin).trim() : '', district ? district.trim() : '',
+        state ? state.trim() : '', is_muthallim === 'yes' ? 'yes' : 'no',
+        (is_muthallim === 'yes' && prev_institution) ? prev_institution.trim() : '',
+        (is_muthallim === 'yes' && prev_place) ? prev_place.trim() : '',
+        newPassword, finalStatus, photoDataUrl || '', aadhaarDataUrl || '', targetAdmNo
+      ]
+    );
 
-    admRow.set('full_name', full_name.trim());
-    admRow.set('dob', String(dob).trim());
-    admRow.set('father_name', father_name ? father_name.trim() : '');
-    admRow.set('phone', phone ? String(phone).trim() : '');
-    admRow.set('guardian_phone', guardian_phone ? String(guardian_phone).trim() : '');
-    admRow.set('aadhaar_no', aadhaar_no ? String(aadhaar_no).trim() : '');
-    admRow.set('address', address ? address.trim() : '');
-    admRow.set('place', place ? place.trim() : '');
-    admRow.set('pin', pin ? String(pin).trim() : '');
-    admRow.set('district', district ? district.trim() : '');
-    admRow.set('state', state ? state.trim() : '');
-    admRow.set('is_muthallim', is_muthallim === 'yes' ? 'yes' : 'no');
-    admRow.set('prev_institution', (is_muthallim === 'yes' && prev_institution) ? prev_institution.trim() : '');
-    admRow.set('prev_place', (is_muthallim === 'yes' && prev_place) ? prev_place.trim() : '');
-    admRow.set('school_class', school_class ? String(school_class).trim() : '');
-    admRow.set('madrasa_class', madrasa_class ? String(madrasa_class).trim() : '');
-    if (batch_id !== undefined) admRow.set('batch_id', String(batch_id).trim());
-    if (password && password.trim() !== '') {
-      admRow.set('password', await hashPassword(password));
-    }
-    if (status) admRow.set('status', status);
-    admRow.set('photo_file', photoPath || '');
-    admRow.set('aadhaar_file', aadhaarPath || '');
-    await admRow.save();
-
-    if (admRow.get('status') === 'active') {
-      const stuRow = sRows.find(r => String(r.get('admission_no')).trim() === targetAdmNo);
-      if (stuRow) {
-        stuRow.set('full_name', admRow.get('full_name'));
-        stuRow.set('dob', admRow.get('dob'));
-        stuRow.set('phone', admRow.get('phone'));
-        stuRow.set('batch_id', admRow.get('batch_id'));
-        stuRow.set('password', admRow.get('password'));
-        await stuRow.save();
-      }
+    if (finalStatus === 'active') {
+      await pool.query(
+        'UPDATE students SET full_name=?, dob=?, phone=?, password=? WHERE admission_no=?',
+        [full_name.trim(), String(dob).trim(), phone ? String(phone).trim() : '', newPassword, targetAdmNo]
+      );
     }
 
     res.json({ success: true });
@@ -396,61 +330,43 @@ router.put('/api/admissions/:admNo', requireAuth, checkAdmission, admUploads, as
   }
 });
 
-// Change Admission Status
 router.put('/api/admissions/:admNo/status', requireAuth, checkAdmission, async (req, res) => {
   try {
     const targetAdmNo = String(req.params.admNo).trim();
     const status = String(req.body.status || '').trim().toLowerCase();
 
-    const admSheet = await getSheet('admissions');
-    const stuSheet = await getSheet('students');
-    const [aRows, sRows] = await Promise.all([admSheet.getRows(), stuSheet.getRows()]);
-
-    const admRow = aRows.find(r => String(r.get('admission_no')).trim() === targetAdmNo);
-    if (!admRow) return res.status(404).json({ success: false, error: 'Admission record not found!' });
+    const [aRows] = await pool.query('SELECT * FROM admissions WHERE admission_no = ?', [targetAdmNo]);
+    if (aRows.length === 0) return res.status(404).json({ success: false, error: 'Admission record not found!' });
+    const admRow = aRows[0];
 
     if (status === 'active') {
-      const existingStu = sRows.find(r => String(r.get('admission_no')).trim() === targetAdmNo);
-      const effectiveBatchId = admRow.get('batch_id') || (existingStu ? existingStu.get('batch_id') : '') || '';
+      const [sRows] = await pool.query('SELECT * FROM students WHERE admission_no = ?', [targetAdmNo]);
+      const existingStu = sRows[0];
 
-      admRow.set('status', 'active');
-      await admRow.save();
+      const effectiveBatchId = (existingStu ? existingStu.batch_id : '') || admRow.batch_id || '';
+      const effectiveRollNo = (existingStu ? existingStu.roll_no : '') || admRow.roll_no || '';
+      const defaultPass = admRow.password || await hashPassword(targetAdmNo);
 
-      const defaultPass = admRow.get('password') || await hashPassword(targetAdmNo);
+      await pool.query(
+        'UPDATE admissions SET status = "active", batch_id = ?, roll_no = ? WHERE admission_no = ?',
+        [effectiveBatchId, effectiveRollNo, targetAdmNo]
+      );
 
       if (existingStu) {
-        existingStu.set('status', 'active');
-        existingStu.set('full_name', admRow.get('full_name'));
-        existingStu.set('roll_no', admRow.get('roll_no') || existingStu.get('roll_no') || '');
-        existingStu.set('dob', admRow.get('dob') || '');
-        existingStu.set('phone', admRow.get('phone') || '');
-        existingStu.set('batch_id', effectiveBatchId);
-        existingStu.set('password', defaultPass);
-        await existingStu.save();
+        await pool.query(
+          'UPDATE students SET status = "active", full_name = ?, roll_no = ?, dob = ?, phone = ?, batch_id = ?, password = ? WHERE admission_no = ?',
+          [admRow.full_name, effectiveRollNo, admRow.dob || '', admRow.phone || '', effectiveBatchId, defaultPass, targetAdmNo]
+        );
       } else {
-        await stuSheet.addRow({
-          admission_no: targetAdmNo,
-          roll_no: admRow.get('roll_no') || '',
-          full_name: admRow.get('full_name'),
-          dob: admRow.get('dob') || '',
-          phone: admRow.get('phone') || '',
-          batch_id: effectiveBatchId,
-          password: defaultPass,
-          status: 'active'
-        });
+        await pool.query(
+          'INSERT INTO students (id, admission_no, roll_no, full_name, dob, phone, batch_id, password, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, "active")',
+          [Date.now().toString(), targetAdmNo, effectiveRollNo, admRow.full_name, admRow.dob || '', admRow.phone || '', effectiveBatchId, defaultPass]
+        );
       }
-    } else if (status === 'completed') {
-      admRow.set('status', 'completed');
-      await admRow.save();
-
-      const existingStu = sRows.find(r => String(r.get('admission_no')).trim() === targetAdmNo);
-      if (existingStu) await existingStu.delete();
     } else {
-      admRow.set('status', 'pending');
-      await admRow.save();
-
-      const existingStu = sRows.find(r => String(r.get('admission_no')).trim() === targetAdmNo);
-      if (existingStu) await existingStu.delete();
+      const finalSt = status === 'completed' ? 'completed' : 'pending';
+      await pool.query('UPDATE admissions SET status = ? WHERE admission_no = ?', [finalSt, targetAdmNo]);
+      await pool.query('DELETE FROM students WHERE admission_no = ?', [targetAdmNo]);
     }
 
     res.json({ success: true });
@@ -459,69 +375,60 @@ router.put('/api/admissions/:admNo/status', requireAuth, checkAdmission, async (
   }
 });
 
-// Delete Admission
 router.delete('/api/admissions/:admNo', requireAuth, checkAdmission, async (req, res) => {
   try {
     const targetAdmNo = String(req.params.admNo).trim();
-    const admSheet = await getSheet('admissions');
-    const stuSheet = await getSheet('students');
-    const [aRows, sRows] = await Promise.all([admSheet.getRows(), stuSheet.getRows()]);
-
-    const admRow = aRows.find(r => String(r.get('admission_no')).trim() === targetAdmNo);
-    if (admRow) await admRow.delete();
-
-    const stuRow = sRows.find(r => String(r.get('admission_no')).trim() === targetAdmNo);
-    if (stuRow) await stuRow.delete();
-
+    await pool.query('DELETE FROM admissions WHERE admission_no = ?', [targetAdmNo]);
+    await pool.query('DELETE FROM students WHERE admission_no = ?', [targetAdmNo]);
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// Unified Design Studio Loader (Supports both ID Card & Admission Form tabs)
 async function renderUnifiedStudio(req, res, initialTab = 'form') {
   try {
-    const admSheet = await getSheet('admissions');
-    const batchSheet = await getSheet('batches');
-    const [aRows, bRows] = await Promise.all([admSheet.getRows(), batchSheet.getRows()]);
+    const [[aRows], [bRows], [cfgRows], branding, idBranding] = await Promise.all([
+      pool.query('SELECT * FROM admissions WHERE TRIM(full_name) != ""'),
+      pool.query('SELECT * FROM batches'),
+      pool.query('SELECT config_key, config_json FROM app_configs WHERE config_key IN ("form_config", "id_config")'),
+      getDbBranding('form_branding', getBrandingUrls),
+      getDbBranding('id_branding', getIdBrandingUrls)
+    ]);
 
     const batchMap = {};
     const batches = bRows.map(r => {
-      batchMap[r.get('id')] = r.get('name');
-      return { id: r.get('id'), name: r.get('name') };
+      batchMap[r.id] = r.name;
+      return { id: r.id, name: r.name };
     }).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
 
-    let allStudents = aRows
-      .filter(r => (r.get('full_name') || '').trim() !== '')
-      .map(r => {
-        const rawBatchIds = String(r.get('batch_id') || '').split(',').map(id => id.trim()).filter(Boolean);
-        const batchNamesList = rawBatchIds.map(id => batchMap[id]).filter(Boolean);
-        return {
-          admission_no: String(r.get('admission_no') || '').trim(),
-          roll_no: r.get('roll_no') || '',
-          full_name: r.get('full_name'),
-          dob: r.get('dob') || '',
-          father_name: r.get('father_name') || '',
-          phone: r.get('phone') || '',
-          guardian_phone: r.get('guardian_phone') || '',
-          aadhaar_no: r.get('aadhaar_no') || '',
-          photo_file: r.get('photo_file') || '',
-          address: r.get('address') || '',
-          place: r.get('place') || '',
-          pin: r.get('pin') || '',
-          district: r.get('district') || '',
-          state: r.get('state') || '',
-          school_class: r.get('school_class') || '',
-          madrasa_class: r.get('madrasa_class') || '',
-          batch_id: r.get('batch_id') || '',
-          main_batch_name: batchNamesList[0] || 'No Batch',
-          batch_name: batchNamesList.join(', ') || 'No Batch',
-          created_at: r.get('created_at') || new Date().toISOString().split('T')[0],
-          status: (r.get('status') || 'pending').trim().toLowerCase()
-        };
-      })
-      .reverse();
+    let allStudents = aRows.map(r => {
+      const rawBatchIds = String(r.batch_id || '').split(',').map(id => id.trim()).filter(Boolean);
+      const batchNamesList = rawBatchIds.map(id => batchMap[id]).filter(Boolean);
+      return {
+        admission_no: String(r.admission_no || '').trim(),
+        roll_no: r.roll_no || '',
+        full_name: r.full_name,
+        dob: r.dob || '',
+        father_name: r.father_name || '',
+        phone: r.phone || '',
+        guardian_phone: r.guardian_phone || '',
+        aadhaar_no: r.aadhaar_no || '',
+        photo_file: r.photo_file || '',
+        address: r.address || '',
+        place: r.place || '',
+        pin: r.pin || '',
+        district: r.district || '',
+        state: r.state || '',
+        school_class: r.school_class || '',
+        madrasa_class: r.madrasa_class || '',
+        batch_id: r.batch_id || '',
+        main_batch_name: batchNamesList[0] || 'No Batch',
+        batch_name: batchNamesList.join(', ') || 'No Batch',
+        created_at: r.created_at || new Date().toISOString().split('T')[0],
+        status: (r.status || 'pending').trim().toLowerCase()
+      };
+    }).reverse();
 
     const isStudentView = Boolean(!req.session?.user && req.session?.student);
     if (isStudentView) {
@@ -531,31 +438,14 @@ async function renderUnifiedStudio(req, res, initialTab = 'form') {
 
     let savedFormTpl = {};
     let savedIdTpl = {};
-    try {
-      const [fSheet, iSheet] = await Promise.all([getSheet('form_config'), getSheet('id_config')]);
-      if (fSheet) {
-        const fRows = await fSheet.getRows();
-        if (fRows.length > 0 && fRows[0].get('config_json')) savedFormTpl = JSON.parse(fRows[0].get('config_json'));
-      }
-      if (iSheet) {
-        const iRows = await iSheet.getRows();
-        if (iRows.length > 0 && iRows[0].get('config_json')) savedIdTpl = JSON.parse(iRows[0].get('config_json'));
-      }
-    } catch (e) {}
-
-    const branding = getBrandingUrls();
-    const idBranding = getIdBrandingUrls();
-
-    res.render('unified_studio', {
-      initialTab,
-      batches,
-      allStudents,
-      branding,
-      idBranding,
-      savedFormTpl,
-      savedIdTpl,
-      isStudentView
+    cfgRows.forEach(c => {
+      try {
+        if (c.config_key === 'form_config' && c.config_json) savedFormTpl = JSON.parse(c.config_json);
+        if (c.config_key === 'id_config' && c.config_json) savedIdTpl = JSON.parse(c.config_json);
+      } catch (e) {}
     });
+
+    res.render('unified_studio', { initialTab, batches, allStudents, branding, idBranding, savedFormTpl, savedIdTpl, isStudentView });
   } catch (err) {
     res.status(500).send('Error loading Design Studio: ' + err.message);
   }
@@ -564,19 +454,33 @@ async function renderUnifiedStudio(req, res, initialTab = 'form') {
 router.get('/id-cards', requireStaffOrOwnStudent, (req, res) => renderUnifiedStudio(req, res, 'id'));
 router.get('/admission-form-studio', requireAuth, checkAdmission, (req, res) => renderUnifiedStudio(req, res, 'form'));
 
-router.post('/api/id-card-branding', requireAuth, checkAdmission, idBrandingUpload, (req, res) => {
+router.post('/api/admission-branding', requireAuth, checkAdmission, brandingUpload, async (req, res) => {
   try {
+    const current = await getDbBranding('form_branding', getBrandingUrls);
+    if (req.files?.print_header?.[0]) {
+      current.headerUrl = fileToBase64(req.files.print_header[0]);
+    }
+    if (req.files?.print_footer?.[0]) {
+      current.footerUrl = fileToBase64(req.files.print_footer[0]);
+    }
+    await upsertAppConfig('form_branding', current);
+    res.json({ success: true, ...current });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/api/id-card-branding', requireAuth, checkAdmission, idBrandingUpload, async (req, res) => {
+  try {
+    const current = await getDbBranding('id_branding', getIdBrandingUrls);
     if (req.files?.id_card_header?.[0]) {
-      fs.readdirSync(uploadDir)
-        .filter(f => f.startsWith('id_card_header.') && f !== req.files.id_card_header[0].filename)
-        .forEach(f => fs.unlinkSync(path.join(uploadDir, f)));
+      current.headerUrl = fileToBase64(req.files.id_card_header[0]);
     }
     if (req.files?.id_card_footer?.[0]) {
-      fs.readdirSync(uploadDir)
-        .filter(f => f.startsWith('id_card_footer.') && f !== req.files.id_card_footer[0].filename)
-        .forEach(f => fs.unlinkSync(path.join(uploadDir, f)));
+      current.footerUrl = fileToBase64(req.files.id_card_footer[0]);
     }
-    res.json({ success: true, ...getIdBrandingUrls() });
+    await upsertAppConfig('id_branding', current);
+    res.json({ success: true, ...current });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -584,17 +488,7 @@ router.post('/api/id-card-branding', requireAuth, checkAdmission, idBrandingUplo
 
 router.post('/api/id-card-template', requireAuth, checkAdmission, async (req, res) => {
   try {
-    let sheet = await getSheet('id_config');
-    if (!sheet) return res.status(400).json({ success: false, error: 'Please create an "id_config" tab in Google Sheet with header: config_json' });
-    
-    const rows = await sheet.getRows();
-    const jsonStr = JSON.stringify(req.body);
-    if (rows.length > 0) {
-      rows[0].set('config_json', jsonStr);
-      await rows[0].save();
-    } else {
-      await sheet.addRow({ config_json: jsonStr });
-    }
+    await upsertAppConfig('id_config', req.body);
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -603,17 +497,7 @@ router.post('/api/id-card-template', requireAuth, checkAdmission, async (req, re
 
 router.post('/api/admission-form-template', requireAuth, checkAdmission, async (req, res) => {
   try {
-    const sheet = await getSheet('form_config');
-    if (!sheet) return res.status(400).json({ success: false, error: 'Please create "form_config" tab in Google Sheet with header: config_json' });
-
-    const rows = await sheet.getRows();
-    const jsonStr = JSON.stringify(req.body);
-    if (rows.length > 0) {
-      rows[0].set('config_json', jsonStr);
-      await rows[0].save();
-    } else {
-      await sheet.addRow({ config_json: jsonStr });
-    }
+    await upsertAppConfig('form_config', req.body);
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
