@@ -2,6 +2,13 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const router = express.Router();
+const { pool, generateNextAdmissionNo } = require('../config/db');
+const {
+  uploadDir, admUploads, brandingUpload, idBrandingUpload,
+  getBrandingUrls, getIdBrandingUrls
+} = require('../config/upload');
+const { requireAuth, requireStaffOrOwnStudent, checkAdmission, hashPassword } = require('../middleware/auth');
+
 async function upsertAppConfig(key, objData) {
   const jsonStr = JSON.stringify(objData);
   const [existing] = await pool.query('SELECT config_key FROM app_configs WHERE config_key = ?', [key]);
@@ -14,28 +21,39 @@ async function upsertAppConfig(key, objData) {
 
 async function getDbBranding(key, fallbackFn) {
   const fallback = fallbackFn ? fallbackFn() : { headerUrl: '', footerUrl: '' };
-  const [rows] = await pool.query('SELECT config_json FROM app_configs WHERE config_key = ?', [key]);
-  if (rows.length > 0 && rows[0].config_json) {
-    try {
+  try {
+    const [rows] = await pool.query('SELECT config_json FROM app_configs WHERE config_key = ?', [key]);
+    if (rows.length > 0 && rows[0].config_json) {
       const dbData = JSON.parse(rows[0].config_json);
       return {
         headerUrl: dbData.headerUrl || fallback.headerUrl || '',
         footerUrl: dbData.footerUrl || fallback.footerUrl || ''
       };
-    } catch (e) {}
-  }
+    }
+  } catch (e) {}
   return fallback;
 }
-const { pool, generateNextAdmissionNo } = require('../config/db');
-const {
-  uploadDir, admUploads, brandingUpload, idBrandingUpload,
-  getBrandingUrls, getIdBrandingUrls
-} = require('../config/upload');
-const { requireAuth, requireStaffOrOwnStudent, checkAdmission, hashPassword } = require('../middleware/auth');
+
+// Convert uploaded file to Base64 Data URL (Max 1 MB) and remove temporary disk file
+function fileToBase64(fileObj) {
+  if (!fileObj || !fileObj.path) return '';
+  if (fileObj.size > 1 * 1024 * 1024) {
+    try { fs.unlinkSync(fileObj.path); } catch (e) {}
+    throw new Error('File size must be under 1 MB!');
+  }
+  try {
+    const b64 = fs.readFileSync(fileObj.path).toString('base64');
+    const dataUrl = `data:${fileObj.mimetype};base64,${b64}`;
+    try { fs.unlinkSync(fileObj.path); } catch (e) {}
+    return dataUrl;
+  } catch (e) {
+    return '';
+  }
+}
 
 router.get('/apply', async (req, res) => {
   try {
-    const branding = getBrandingUrls();
+    const branding = await getDbBranding('form_branding', getBrandingUrls);
     res.render('apply_admission', { branding });
   } catch (err) {
     res.status(500).send('Error loading admission form: ' + err.message);
@@ -67,8 +85,8 @@ router.post('/api/public-admissions', admUploads, async (req, res) => {
     }
 
     const appId = `APP-${Date.now()}`;
-    const photoPath = `/uploads/${req.files.photo[0].filename}`;
-    const aadhaarPath = `/uploads/${req.files.aadhaar_doc[0].filename}`;
+    const photoDataUrl = fileToBase64(req.files.photo[0]);
+    const aadhaarDataUrl = fileToBase64(req.files.aadhaar_doc[0]);
     const hashedPassword = await hashPassword(password);
 
     await pool.query(
@@ -79,7 +97,7 @@ router.post('/api/public-admissions', admUploads, async (req, res) => {
         String(pin).trim(), district.trim(), state.trim(), is_muthallim === 'yes' ? 'yes' : 'no',
         is_muthallim === 'yes' ? prev_institution.trim() : '', is_muthallim === 'yes' ? prev_place.trim() : '',
         String(school_class).trim(), String(madrasa_class).trim(), String(aadhaar_no).trim(),
-        aadhaarPath, photoPath, String(phone).trim(), String(guardian_phone).trim(), hashedPassword,
+        aadhaarDataUrl, photoDataUrl, String(phone).trim(), String(guardian_phone).trim(), hashedPassword,
         new Date().toISOString().split('T')[0]
       ]
     );
@@ -129,33 +147,16 @@ router.delete('/api/online-admissions/:appId', requireAuth, checkAdmission, asyn
   }
 });
 
-router.post('/api/admission-branding', requireAuth, checkAdmission, brandingUpload, (req, res) => {
-  try {
-    if (req.files?.print_header?.[0]) {
-      fs.readdirSync(uploadDir)
-        .filter(f => f.startsWith('print_header.') && f !== req.files.print_header[0].filename)
-        .forEach(f => fs.unlinkSync(path.join(uploadDir, f)));
-    }
-    if (req.files?.print_footer?.[0]) {
-      fs.readdirSync(uploadDir)
-        .filter(f => f.startsWith('print_footer.') && f !== req.files.print_footer[0].filename)
-        .forEach(f => fs.unlinkSync(path.join(uploadDir, f)));
-    }
-    res.json({ success: true, ...getBrandingUrls() });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
 router.get('/admissions', requireAuth, checkAdmission, async (req, res) => {
   try {
-    const [[aRows], [sRows], [bRows], [oRows], [cfgRows], nextAdmissionNo] = await Promise.all([
+    const [[aRows], [sRows], [bRows], [oRows], [cfgRows], nextAdmissionNo, branding] = await Promise.all([
       pool.query('SELECT * FROM admissions WHERE TRIM(full_name) != ""'),
       pool.query('SELECT admission_no, roll_no, batch_id FROM students'),
       pool.query('SELECT * FROM batches'),
       pool.query('SELECT * FROM online_admissions WHERE TRIM(full_name) != ""'),
       pool.query('SELECT config_json FROM app_configs WHERE config_key = "form_config"'),
-      generateNextAdmissionNo()
+      generateNextAdmissionNo(),
+      getDbBranding('form_branding', getBrandingUrls)
     ]);
 
     const batchMap = {};
@@ -201,8 +202,8 @@ router.get('/admissions', requireAuth, checkAdmission, async (req, res) => {
         is_muthallim: r.is_muthallim || 'no',
         prev_institution: r.prev_institution || '',
         prev_place: r.prev_place || '',
-        school_class: '',
-        madrasa_class: '',
+        school_class: r.school_class || '',
+        madrasa_class: r.madrasa_class || '',
         batch_id: effectiveBatchId,
         batch_name: batchNamesList.join(', ') || 'No Batch',
         status: (r.status || 'pending').trim().toLowerCase()
@@ -237,7 +238,6 @@ router.get('/admissions', requireAuth, checkAdmission, async (req, res) => {
       try { savedFormTpl = JSON.parse(cfgRows[0].config_json); } catch (e) {}
     }
 
-    const branding = getBrandingUrls();
     res.render('admission', { batches, allStudents, onlineApplications, nextAdmissionNo, branding, savedFormTpl });
   } catch (err) {
     res.status(500).send("Database Error: " + err.message);
@@ -258,8 +258,8 @@ router.post('/api/admissions', requireAuth, checkAdmission, admUploads, async (r
     const rawPass = password ? String(password).trim() : permanentAdmNo;
     const hashedPassword = await hashPassword(rawPass);
 
-    const photoPath = req.files?.photo?.[0] ? `/uploads/${req.files.photo[0].filename}` : '';
-    const aadhaarPath = req.files?.aadhaar_doc?.[0] ? `/uploads/${req.files.aadhaar_doc[0].filename}` : '';
+    const photoDataUrl = req.files?.photo?.[0] ? fileToBase64(req.files.photo[0]) : '';
+    const aadhaarDataUrl = req.files?.aadhaar_doc?.[0] ? fileToBase64(req.files.aadhaar_doc[0]) : '';
 
     await pool.query(
       `INSERT INTO admissions (admission_no, roll_no, full_name, dob, father_name, address, place, pin, district, state, is_muthallim, prev_institution, prev_place, aadhaar_no, aadhaar_file, photo_file, phone, guardian_phone, batch_id, password, status, created_at)
@@ -270,7 +270,7 @@ router.post('/api/admissions', requireAuth, checkAdmission, admUploads, async (r
         district ? district.trim() : '', state ? state.trim() : '', is_muthallim === 'yes' ? 'yes' : 'no',
         (is_muthallim === 'yes' && prev_institution) ? prev_institution.trim() : '',
         (is_muthallim === 'yes' && prev_place) ? prev_place.trim() : '',
-        aadhaar_no ? String(aadhaar_no).trim() : '', aadhaarPath, photoPath,
+        aadhaar_no ? String(aadhaar_no).trim() : '', aadhaarDataUrl, photoDataUrl,
         phone ? String(phone).trim() : '', guardian_phone ? String(guardian_phone).trim() : '',
         '', hashedPassword, status === 'draft' ? 'draft' : 'pending',
         new Date().toISOString().split('T')[0]
@@ -296,8 +296,8 @@ router.put('/api/admissions/:admNo', requireAuth, checkAdmission, admUploads, as
     if (aRows.length === 0) return res.status(404).json({ success: false, error: 'Admission record not found!' });
     const admRow = aRows[0];
 
-    const photoPath = req.files?.photo?.[0] ? `/uploads/${req.files.photo[0].filename}` : admRow.photo_file;
-    const aadhaarPath = req.files?.aadhaar_doc?.[0] ? `/uploads/${req.files.aadhaar_doc[0].filename}` : admRow.aadhaar_file;
+    const photoDataUrl = req.files?.photo?.[0] ? fileToBase64(req.files.photo[0]) : admRow.photo_file;
+    const aadhaarDataUrl = req.files?.aadhaar_doc?.[0] ? fileToBase64(req.files.aadhaar_doc[0]) : admRow.aadhaar_file;
     const newPassword = (password && password.trim() !== '') ? await hashPassword(password) : admRow.password;
     const finalStatus = status || admRow.status;
 
@@ -313,7 +313,7 @@ router.put('/api/admissions/:admNo', requireAuth, checkAdmission, admUploads, as
         state ? state.trim() : '', is_muthallim === 'yes' ? 'yes' : 'no',
         (is_muthallim === 'yes' && prev_institution) ? prev_institution.trim() : '',
         (is_muthallim === 'yes' && prev_place) ? prev_place.trim() : '',
-        newPassword, finalStatus, photoPath || '', aadhaarPath || '', targetAdmNo
+        newPassword, finalStatus, photoDataUrl || '', aadhaarDataUrl || '', targetAdmNo
       ]
     );
 
@@ -388,10 +388,12 @@ router.delete('/api/admissions/:admNo', requireAuth, checkAdmission, async (req,
 
 async function renderUnifiedStudio(req, res, initialTab = 'form') {
   try {
-    const [[aRows], [bRows], [cfgRows]] = await Promise.all([
+    const [[aRows], [bRows], [cfgRows], branding, idBranding] = await Promise.all([
       pool.query('SELECT * FROM admissions WHERE TRIM(full_name) != ""'),
       pool.query('SELECT * FROM batches'),
-      pool.query('SELECT config_key, config_json FROM app_configs WHERE config_key IN ("form_config", "id_config")')
+      pool.query('SELECT config_key, config_json FROM app_configs WHERE config_key IN ("form_config", "id_config")'),
+      getDbBranding('form_branding', getBrandingUrls),
+      getDbBranding('id_branding', getIdBrandingUrls)
     ]);
 
     const batchMap = {};
@@ -418,8 +420,8 @@ async function renderUnifiedStudio(req, res, initialTab = 'form') {
         pin: r.pin || '',
         district: r.district || '',
         state: r.state || '',
-        school_class: '',
-        madrasa_class: '',
+        school_class: r.school_class || '',
+        madrasa_class: r.madrasa_class || '',
         batch_id: r.batch_id || '',
         main_batch_name: batchNamesList[0] || 'No Batch',
         batch_name: batchNamesList.join(', ') || 'No Batch',
@@ -443,9 +445,6 @@ async function renderUnifiedStudio(req, res, initialTab = 'form') {
       } catch (e) {}
     });
 
-    const branding = getBrandingUrls();
-    const idBranding = getIdBrandingUrls();
-
     res.render('unified_studio', { initialTab, batches, allStudents, branding, idBranding, savedFormTpl, savedIdTpl, isStudentView });
   } catch (err) {
     res.status(500).send('Error loading Design Studio: ' + err.message);
@@ -459,16 +458,10 @@ router.post('/api/admission-branding', requireAuth, checkAdmission, brandingUplo
   try {
     const current = await getDbBranding('form_branding', getBrandingUrls);
     if (req.files?.print_header?.[0]) {
-      const f = req.files.print_header[0];
-      const b64 = fs.readFileSync(f.path).toString('base64');
-      current.headerUrl = `data:${f.mimetype};base64,${b64}`;
-      try { fs.unlinkSync(f.path); } catch (e) {}
+      current.headerUrl = fileToBase64(req.files.print_header[0]);
     }
     if (req.files?.print_footer?.[0]) {
-      const f = req.files.print_footer[0];
-      const b64 = fs.readFileSync(f.path).toString('base64');
-      current.footerUrl = `data:${f.mimetype};base64,${b64}`;
-      try { fs.unlinkSync(f.path); } catch (e) {}
+      current.footerUrl = fileToBase64(req.files.print_footer[0]);
     }
     await upsertAppConfig('form_branding', current);
     res.json({ success: true, ...current });
@@ -481,16 +474,10 @@ router.post('/api/id-card-branding', requireAuth, checkAdmission, idBrandingUplo
   try {
     const current = await getDbBranding('id_branding', getIdBrandingUrls);
     if (req.files?.id_card_header?.[0]) {
-      const f = req.files.id_card_header[0];
-      const b64 = fs.readFileSync(f.path).toString('base64');
-      current.headerUrl = `data:${f.mimetype};base64,${b64}`;
-      try { fs.unlinkSync(f.path); } catch (e) {}
+      current.headerUrl = fileToBase64(req.files.id_card_header[0]);
     }
     if (req.files?.id_card_footer?.[0]) {
-      const f = req.files.id_card_footer[0];
-      const b64 = fs.readFileSync(f.path).toString('base64');
-      current.footerUrl = `data:${f.mimetype};base64,${b64}`;
-      try { fs.unlinkSync(f.path); } catch (e) {}
+      current.footerUrl = fileToBase64(req.files.id_card_footer[0]);
     }
     await upsertAppConfig('id_branding', current);
     res.json({ success: true, ...current });
@@ -498,15 +485,10 @@ router.post('/api/id-card-branding', requireAuth, checkAdmission, idBrandingUplo
     res.status(500).json({ success: false, error: err.message });
   }
 });
+
 router.post('/api/id-card-template', requireAuth, checkAdmission, async (req, res) => {
   try {
-    const jsonStr = JSON.stringify(req.body);
-    const [existing] = await pool.query('SELECT config_key FROM app_configs WHERE config_key = "id_config"');
-    if (existing.length > 0) {
-      await pool.query('UPDATE app_configs SET config_json = ? WHERE config_key = "id_config"', [jsonStr]);
-    } else {
-      await pool.query('INSERT INTO app_configs (config_key, config_json) VALUES ("id_config", ?)', [jsonStr]);
-    }
+    await upsertAppConfig('id_config', req.body);
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -515,16 +497,11 @@ router.post('/api/id-card-template', requireAuth, checkAdmission, async (req, re
 
 router.post('/api/admission-form-template', requireAuth, checkAdmission, async (req, res) => {
   try {
-    const jsonStr = JSON.stringify(req.body);
-    const [existing] = await pool.query('SELECT config_key FROM app_configs WHERE config_key = "form_config"');
-    if (existing.length > 0) {
-      await pool.query('UPDATE app_configs SET config_json = ? WHERE config_key = "form_config"', [jsonStr]);
-    } else {
-      await pool.query('INSERT INTO app_configs (config_key, config_json) VALUES ("form_config", ?)', [jsonStr]);
-    }
+    await upsertAppConfig('form_config', req.body);
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
+
 module.exports = router;
