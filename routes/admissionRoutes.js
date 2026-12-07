@@ -34,21 +34,14 @@ async function getDbBranding(key, fallbackFn) {
   return fallback;
 }
 
-// Convert uploaded file to Base64 Data URL (Max 1 MB) and remove temporary disk file
+// Convert uploaded file buffer to Base64 Data URL (Max 1 MB)
 function fileToBase64(fileObj) {
-  if (!fileObj || !fileObj.path) return '';
+  if (!fileObj || !fileObj.buffer) return '';
   if (fileObj.size > 1 * 1024 * 1024) {
-    try { fs.unlinkSync(fileObj.path); } catch (e) {}
     throw new Error('File size must be under 1 MB!');
   }
-  try {
-    const b64 = fs.readFileSync(fileObj.path).toString('base64');
-    const dataUrl = `data:${fileObj.mimetype};base64,${b64}`;
-    try { fs.unlinkSync(fileObj.path); } catch (e) {}
-    return dataUrl;
-  } catch (e) {
-    return '';
-  }
+  const b64 = fileObj.buffer.toString('base64');
+  return `data:${fileObj.mimetype};base64,${b64}`;
 }
 
 router.get('/apply', async (req, res) => {
