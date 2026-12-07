@@ -72,7 +72,7 @@
       width: 100%;
     }
     .password-wrapper input {
-      padding-right: 42px; /* ഐക്കണിന് നിൽക്കാൻ വലതുവശത്ത് സ്ഥലം */
+      padding-right: 42px;
     }
     .toggle-password {
       position: absolute;
@@ -161,12 +161,10 @@
         <div class="password-wrapper">
           <input type="password" id="password" name="password" placeholder="Enter password" required>
           <button type="button" id="togglePassword" class="toggle-password" title="Show/Hide Password">
-            <!-- Show Password Icon (Eye) -->
             <svg id="eyeIcon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
               <circle cx="12" cy="12" r="3"></circle>
             </svg>
-            <!-- Hide Password Icon (Eye Off) -->
             <svg id="eyeOffIcon" style="display: none;" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
               <line x1="1" y1="1" x2="23" y2="23"></line>
@@ -176,25 +174,25 @@
       </div>
 
       <button type="submit" id="staffLoginBtn" class="btn-submit">Sign In</button>
-    <!-- Sign In ബട്ടണിന് താഴെ ഇത് ചേർക്കുക -->
-<button type="button" id="biometricLoginBtn" class="btn-submit" style="background: #0f172a; margin-top: 10px; display: flex; align-items: center; justify-content: center; gap: 8px;">
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-    <path d="M2 12C2 6.5 6.5 2 12 2a10 10 0 0 1 8 4"></path>
-    <path d="M5 19.5C5.5 18 6 15 6 12c0-.7.12-1.37.34-2"></path>
-    <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"></path>
-    <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"></path>
-    <path d="M8.65 22c.21-.66.45-1.32.57-2"></path>
-    <path d="M14 13.12c0 2.38 0 6.38-1 8.88"></path>
-    <path d="M2 16h.01"></path>
-    <path d="M21.8 16c.2-2 .131-5.354 0-6"></path>
-    <path d="M9 6.8a6 6 0 0 1 9 5.2c0 .47 0 1.17-.02 2"></path>
-  </svg>
-  Login with Biometric
-</button>
+
+      <button type="button" id="biometricLoginBtn" class="btn-submit" style="background: #0f172a; margin-top: 10px; display: flex; align-items: center; justify-content: center; gap: 8px;">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M2 12C2 6.5 6.5 2 12 2a10 10 0 0 1 8 4"></path>
+          <path d="M5 19.5C5.5 18 6 15 6 12c0-.7.12-1.37.34-2"></path>
+          <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"></path>
+          <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"></path>
+          <path d="M8.65 22c.21-.66.45-1.32.57-2"></path>
+          <path d="M14 13.12c0 2.38 0 6.38-1 8.88"></path>
+          <path d="M2 16h.01"></path>
+          <path d="M21.8 16c.2-2 .131-5.354 0-6"></path>
+          <path d="M9 6.8a6 6 0 0 1 9 5.2c0 .47 0 1.17-.02 2"></path>
+        </svg>
+        Login with Biometric
+      </button>
     </form>
 
     <div class="student-link-box">
-      Are you a student? <a href="/student-login">LOGING YOUR PORTEL →</a>
+      Are you a student? <a href="/student-login">LOGIN TO YOUR PORTAL →</a>
     </div>
   </div>
 
@@ -208,7 +206,6 @@
     togglePassword.addEventListener('click', function () {
       const isPassword = passwordInput.getAttribute('type') === 'password';
       passwordInput.setAttribute('type', isPassword ? 'text' : 'password');
-      
       eyeIcon.style.display = isPassword ? 'none' : 'block';
       eyeOffIcon.style.display = isPassword ? 'block' : 'none';
     });
@@ -233,9 +230,7 @@
       try {
         const response = await fetch('/login', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded'
-          },
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: formData
         });
 
@@ -249,20 +244,14 @@
         const doc = parser.parseFromString(htmlText, 'text/html');
         const serverError = doc.querySelector('.error-msg');
 
-        if (serverError && serverError.textContent.trim() !== '') {
-          errorBox.innerText = serverError.textContent.trim();
-        } else {
-          errorBox.innerText = 'Invalid username or password!';
-        }
-        
+        errorBox.innerText = (serverError && serverError.textContent.trim() !== '')
+          ? serverError.textContent.trim()
+          : 'Invalid username or password!';
         errorBox.style.display = 'block';
-        isStaffSubmitting = false;
-        staffBtn.disabled = false;
-        staffBtn.innerText = 'Sign In';
-
       } catch (err) {
         errorBox.innerText = 'Network error. Please try again.';
         errorBox.style.display = 'block';
+      } finally {
         isStaffSubmitting = false;
         staffBtn.disabled = false;
         staffBtn.innerText = 'Sign In';
@@ -275,60 +264,44 @@
       staffBtn.innerText = 'Sign In';
     });
 
-    
+    // 3. Biometric Login (Direct without typing Username)
+    const { startAuthentication } = SimpleWebAuthnBrowser;
+    const bioBtn = document.getElementById('biometricLoginBtn');
 
-  const { startAuthentication } = SimpleWebAuthnBrowser;
-  const bioBtn = document.getElementById('biometricLoginBtn');
+    bioBtn.addEventListener('click', async () => {
+      errorBox.style.display = 'none';
+      bioBtn.disabled = true;
 
-  bioBtn.addEventListener('click', async () => {
-    const username = document.getElementById('username').value.trim();
-    const errorBox = document.getElementById('errorBox');
+      try {
+        const optRes = await fetch('/biometric/login-options', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        });
+        const options = await optRes.json();
+        if (!optRes.ok) throw new Error(options.error || 'Biometric not found');
 
-    if (!username) {
-      errorBox.innerText = 'ആദ്യം Username ടൈപ്പ് ചെയ്യുക, എന്നിട്ട് Biometric അമർത്തുക.';
-      errorBox.style.display = 'block';
-      return;
-    }
+        const authResp = await startAuthentication({ optionsJSON: options });
 
-    errorBox.style.display = 'none';
-    bioBtn.disabled = true;
+        const verRes = await fetch('/biometric/login-verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(authResp)
+        });
+        const verData = await verRes.json();
 
-    try {
-      // 1. സെർവറിൽ നിന്ന് ചലഞ്ച് വാങ്ങുന്നു
-     const optRes = await fetch('/biometric/login-options', {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({}) // Username അയക്കേണ്ടതില്ല
-});
-      const options = await optRes.json();
-
-      if (!optRes.ok) throw new Error(options.error || 'Biometric not found');
-
-      // 2. ഫോണിലെ/ലാപ്ടോപ്പിലെ ഫിംഗർപ്രിന്റ് പോപ്പ്-അപ്പ് തുറക്കുന്നു
-      const authResp = await startAuthentication({ optionsJSON: options });
-
-      // 3. സെർവറിലേക്ക് അയച്ച് വെരിഫൈ ചെയ്യുന്നു
-      const verRes = await fetch('/biometric/login-verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(authResp)
-      });
-      const verData = await verRes.json();
-
-      if (verData.verified) {
-        window.location.replace(verData.redirectUrl || '/dashboard');
-      } else {
-        throw new Error(verData.error || 'Verification failed');
+        if (verData.verified) {
+          window.location.replace(verData.redirectUrl || '/dashboard');
+        } else {
+          throw new Error(verData.error || 'Verification failed');
+        }
+      } catch (err) {
+        errorBox.innerText = err.message || 'Biometric login cancelled or failed';
+        errorBox.style.display = 'block';
+      } finally {
+        bioBtn.disabled = false;
       }
-    } catch (err) {
-      errorBox.innerText = err.message || 'Biometric login cancelled or failed';
-      errorBox.style.display = 'block';
-    } finally {
-      bioBtn.disabled = false;
-    }
-  });
-
+    });
   </script>
- 
 </body>
 </html>
