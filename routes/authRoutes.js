@@ -9,8 +9,8 @@ const {
   verifyAuthenticationResponse,
 } = require('@simplewebauthn/server');
 
-const rpID = process.env.RP_ID || 'localhost';
-const origin = process.env.ORIGIN || `http://${rpID}:3000`;
+const rpID = (process.env.RP_ID || 'localhost').trim();
+const origin = (process.env.ORIGIN || `http://${rpID}:3000`).trim();
 
 function setUserSession(req, matchedUser) {
   req.session.user = {
@@ -70,7 +70,6 @@ router.post('/login', async (req, res) => {
 });
 
 // BIOMETRIC ROUTES
-// BIOMETRIC ROUTES
 router.post('/biometric/register-options', requireAuth, async (req, res) => {
   try {
     const username = req.session.user.username;
@@ -98,6 +97,10 @@ router.post('/biometric/register-verify', requireAuth, async (req, res) => {
   const username = req.session.user.username;
   const expectedChallenge = req.session.currentChallenge;
 
+  if (!expectedChallenge) {
+    return res.status(400).json({ verified: false, error: 'Registration session expired. Please try again.' });
+  }
+
   try {
     const verification = await verifyRegistrationResponse({
       response: req.body.credential,
@@ -115,6 +118,8 @@ router.post('/biometric/register-verify', requireAuth, async (req, res) => {
       });
 
       const [result] = await pool.query('UPDATE users SET biometric_data = ? WHERE TRIM(username) = ?', [bioData, String(username).trim()]);
+      req.session.currentChallenge = null;
+
       if (result.affectedRows > 0) return res.json({ verified: true });
       return res.status(404).json({ verified: false, error: 'User not found' });
     }
@@ -184,6 +189,7 @@ router.post('/biometric/login-verify', async (req, res) => {
       userCred.counter = verification.authenticationInfo.newCounter;
       await pool.query('UPDATE users SET biometric_data = ? WHERE id = ?', [JSON.stringify(userCred), matchedUser.id]);
 
+      req.session.currentChallenge = null;
       setUserSession(req, matchedUser);
       return res.json({ verified: true, redirectUrl: '/dashboard' });
     }
@@ -193,8 +199,10 @@ router.post('/biometric/login-verify', async (req, res) => {
   }
 });
 
+// Cookie-session logout
 router.get('/logout', (req, res) => {
-  req.session.destroy(() => res.redirect('/login'));
+  req.session = null;
+  res.redirect('/login');
 });
 
 module.exports = router;

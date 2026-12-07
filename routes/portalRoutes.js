@@ -1,38 +1,24 @@
 const express = require('express');
 const router = express.Router();
-const fs = require('fs');
-const path = require('path');
 const multer = require('multer');
-const bcrypt = require('bcryptjs');
 const { pool } = require('../config/db');
 const { getBrandingUrls, getIdBrandingUrls } = require('../config/upload');
 const { requireAuth, hashPassword, verifyPassword } = require('../middleware/auth');
 
-const photoStorage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, path.join(__dirname, '../public/uploads')),
-  filename: (req, file, cb) => cb(null, Date.now() + '-' + file.originalname.replace(/\s+/g, '_'))
-});
-
+// Vercel Serverless-ന് വേണ്ടി memoryStorage ഉപയോഗിക്കുന്നു (Read-only disk എറർ ഒഴിവാക്കാൻ)
 const studentPhotoUpload = multer({
-  storage: photoStorage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 1 * 1024 * 1024 } // Max 1 MB limit
 });
 
-// Helper: Convert uploaded file to Base64 Data URL for permanent TiDB storage
+// Helper: Buffer നേരിട്ട് Base64 Data URL ആക്കി മാറ്റുന്നു
 function fileToBase64(fileObj) {
-  if (!fileObj || !fileObj.path) return '';
+  if (!fileObj || !fileObj.buffer) return '';
   if (fileObj.size > 1 * 1024 * 1024) {
-    try { fs.unlinkSync(fileObj.path); } catch (e) {}
     throw new Error('Photo size must be under 1 MB!');
   }
-  try {
-    const b64 = fs.readFileSync(fileObj.path).toString('base64');
-    const dataUrl = `data:${fileObj.mimetype};base64,${b64}`;
-    try { fs.unlinkSync(fileObj.path); } catch (e) {}
-    return dataUrl;
-  } catch (e) {
-    return '';
-  }
+  const b64 = fileObj.buffer.toString('base64');
+  return `data:${fileObj.mimetype};base64,${b64}`;
 }
 
 // Helper: Fetch Header & Footer from TiDB (with local fallback)
@@ -169,7 +155,7 @@ router.get('/my-attendance', async (req, res) => {
     ]);
 
     if (aRows.length === 0) {
-      delete req.session.student;
+      req.session.student = null;
       return res.redirect('/student-login');
     }
 
@@ -491,8 +477,11 @@ router.get('/my-id-card', async (req, res) => {
   }
 });
 
+// Student Logout (router ഉപയോഗിച്ച് ശരിയാക്കിയത്)
 router.get('/student-logout', (req, res) => {
-  delete req.session.student;
+  if (req.session) {
+    req.session.student = null;
+  }
   res.redirect('/student-login');
 });
 
