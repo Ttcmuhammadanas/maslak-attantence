@@ -6,92 +6,700 @@
   <title>Attendance Report & Matrix</title>
   <link rel="stylesheet" href="/veiw.css">
   <style>
-    /* Searchable Combo Dropdown Styles */
-    .combo-wrap {
-      position: relative;
-      width: 100%;
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #f4f6f9;
+      color: #1e293b;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
-    .combo-input {
+
+    .matrix-container {
       width: 100%;
-      padding: 9px 30px 9px 11px;
-      border: 1px solid #cbd5e1;
+      max-width: 1400px;
+      margin: 12px auto;
+      padding: 14px 16px;
+      background: #ffffff;
+      border-radius: 10px;
+      border: 1px solid #e2e8f0;
+    }
+
+    /* Top Bar */
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .top-bar h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    /* Filter Bar */
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
       border-radius: 8px;
-      font-size: 13.5px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+    }
+    .filter-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1 1 155px;
+      min-width: 145px;
+    }
+    .filter-item.compact-sm {
+      flex: 0 1 125px;
+      min-width: 115px;
+    }
+    .filter-item.wide-btn-item {
+      flex: 1 1 230px;
+      min-width: 210px;
+    }
+    .filter-item label {
+      font-size: 10.5px;
       font-weight: 600;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+    .filter-item select,
+    .filter-item input[type="date"],
+    .combo-input,
+    .btn-open-modal {
+      height: 36px;
+      width: 100%;
+      padding: 0 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-weight: 500;
       color: #0f172a;
       background: #ffffff;
       outline: none;
-      cursor: pointer;
     }
+    .filter-item select:focus,
+    .filter-item input[type="date"]:focus,
     .combo-input:focus {
       border-color: #2563eb;
-      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
-      cursor: text;
     }
+
+    .btn-open-modal {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      color: #1e3a8a;
+      background: #eff6ff;
+      border-color: #bfdbfe;
+      transition: 0.15s;
+    }
+    .btn-open-modal:hover {
+      background: #dbeafe;
+      border-color: #93c5fd;
+    }
+
+    .filter-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .btn-filter {
+      height: 36px;
+      padding: 0 15px;
+      border: none;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      background: #2563eb;
+      color: #fff;
+      white-space: nowrap;
+    }
+    .btn-filter:hover { background: #1d4ed8; }
+    .btn-csv-action { background: #0f766e !important; }
+    .btn-csv-action:hover { background: #115e59 !important; }
+    .btn-print-action { background: #1e293b !important; }
+    .btn-print-action:hover { background: #0f172a !important; }
+
+    /* Searchable Combo Dropdown */
+    .combo-wrap { position: relative; width: 100%; }
+    .combo-input { padding-right: 26px; cursor: pointer; }
+    .combo-input:focus { cursor: text; }
     .combo-arrow {
       position: absolute;
-      right: 10px;
+      right: 9px;
       top: 50%;
       transform: translateY(-50%);
       pointer-events: none;
       color: #64748b;
-      font-size: 11px;
+      font-size: 10px;
     }
     .combo-list {
       display: none;
       position: absolute;
       top: calc(100% + 4px);
       left: 0;
-      right: 0;
-      max-height: 230px;
+      min-width: 100%;
+      width: max-content;
+      max-width: 320px;
+      max-height: 250px;
       overflow-y: auto;
       background: #ffffff;
       border: 1px solid #cbd5e1;
-      border-radius: 9px;
-      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.14);
+      border-radius: 8px;
+      box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
       z-index: 999;
       padding: 4px;
     }
-    .combo-list.open {
-      display: block;
-    }
+    .combo-list.open { display: block; }
     .combo-item {
-      padding: 8px 10px;
-      font-size: 13px;
-      font-weight: 600;
+      padding: 7px 10px;
+      font-size: 12.5px;
+      font-weight: 500;
       color: #1e293b;
-      border-radius: 6px;
+      border-radius: 5px;
       cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      white-space: normal;
+      line-height: 1.3;
+    }
+    .combo-item:hover, .combo-item.selected { background: #eff6ff; color: #1d4ed8; }
+    .combo-item-tag {
+      font-size: 10px;
+      font-weight: 600;
+      color: #64748b;
+      background: #f1f5f9;
+      padding: 2px 6px;
+      border-radius: 99px;
+      flex-shrink: 0;
+    }
+    .combo-empty { padding: 14px; text-align: center; font-size: 12px; color: #94a3b8; }
+
+    /* ==========================================
+       SIMPLE 2-TAB SELECTION MODAL
+       ========================================== */
+    .sel-modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.5);
+      z-index: 2000;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+    }
+    .sel-modal-backdrop.open { display: flex; }
+    .sel-modal-card {
+      background: #ffffff;
+      width: 100%;
+      max-width: 520px;
+      max-height: 86vh;
+      border-radius: 12px;
+      box-shadow: 0 20px 45px rgba(15, 23, 42, 0.22);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .sel-modal-header {
+      padding: 12px 16px;
+      border-bottom: 1px solid #e2e8f0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #f8fafc;
+    }
+    .sel-modal-header h3 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .sel-modal-close {
+      border: none;
+      background: transparent;
+      font-size: 22px;
+      line-height: 1;
+      color: #64748b;
+      cursor: pointer;
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+    .sel-modal-close:hover { background: #e2e8f0; color: #0f172a; }
+
+    /* Simple Tab Bar */
+    .sel-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: #f1f5f9;
+      padding: 5px;
+      gap: 5px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .sel-tab-btn {
+      height: 34px;
+      border: none;
+      border-radius: 7px;
+      background: transparent;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #475569;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: 0.15s;
+    }
+    .sel-tab-btn.active {
+      background: #ffffff;
+      color: #1d4ed8;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+    }
+    .sel-count-badge {
+      background: #e2e8f0;
+      color: #334155;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 99px;
+    }
+    .sel-tab-btn.active .sel-count-badge {
+      background: #dbeafe;
+      color: #1d4ed8;
+    }
+
+    /* Tab Content Area */
+    .sel-tab-pane {
+      display: none;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .sel-tab-pane.active { display: flex; }
+
+    .sel-tools-bar {
+      padding: 10px 12px;
+      border-bottom: 1px solid #f1f5f9;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: #ffffff;
+    }
+    .sel-filter-row {
+      display: flex;
+      gap: 6px;
+    }
+    .sel-search-inp,
+    .sel-batch-select {
+      height: 34px;
+      padding: 0 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 12.5px;
+      outline: none;
+      background: #ffffff;
+      color: #0f172a;
+    }
+    .sel-search-inp { flex: 1; min-width: 0; }
+    .sel-batch-select { width: 145px; flex-shrink: 0; font-weight: 600; }
+    .sel-search-inp:focus, .sel-batch-select:focus { border-color: #2563eb; }
+
+    .sel-action-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 6px;
     }
-    .combo-item:hover,
-    .combo-item.selected {
+    .sel-visible-info {
+      font-size: 11px;
+      color: #64748b;
+      font-weight: 600;
+    }
+    .sel-btn-group {
+      display: flex;
+      gap: 5px;
+    }
+    .btn-xs {
+      height: 28px;
+      padding: 0 9px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #334155;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    .btn-xs:hover { background: #e2e8f0; }
+    .btn-xs.primary-xs {
       background: #eff6ff;
+      border-color: #bfdbfe;
       color: #1d4ed8;
     }
-    .combo-item-tag {
-      font-size: 10.5px;
+    .btn-xs.primary-xs:hover { background: #dbeafe; }
+
+    .sel-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px 10px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .sel-row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 10px;
+      border-radius: 7px;
+      border: 1px solid #f1f5f9;
+      font-size: 12.5px;
+      color: #1e293b;
+      cursor: pointer;
+      user-select: none;
+      transition: 0.12s;
+    }
+    .sel-row:hover { background: #f8fafc; }
+    .sel-row.checked {
+      background: #eff6ff;
+      border-color: #bfdbfe;
+    }
+    .sel-row input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: #2563eb;
+      margin: 0;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    .sel-code {
+      background: #e2e8f0;
+      color: #1e293b;
+      font-size: 10px;
       font-weight: 700;
-      color: #64748b;
+      padding: 2px 6px;
+      border-radius: 4px;
+      min-width: 28px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+    .sel-row.checked .sel-code {
+      background: #2563eb;
+      color: #ffffff;
+    }
+    .sel-main-txt {
+      flex: 1;
+      font-weight: 600;
+      line-height: 1.25;
+      word-break: break-word;
+    }
+    .sel-sub-tag {
+      font-size: 10px;
+      font-weight: 600;
+      color: #475569;
       background: #f1f5f9;
+      border: 1px solid #e2e8f0;
       padding: 1px 6px;
       border-radius: 99px;
-      white-space: nowrap;
+      flex-shrink: 0;
     }
-    .combo-empty {
-      padding: 10px;
+
+    .sel-modal-footer {
+      padding: 10px 14px;
+      border-top: 1px solid #e2e8f0;
+      background: #f8fafc;
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    /* Clean Uniform Table */
+    .table-wrapper {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .matrix-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-size: 11px;
+      background: #ffffff;
+    }
+    .matrix-table th,
+    .matrix-table td {
+      border: 1px solid #e2e8f0;
+      padding: 4px 2px;
       text-align: center;
-      font-size: 12px;
-      color: #94a3b8;
+      vertical-align: middle;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .matrix-table thead th {
+      background: #f8fafc;
+      color: #334155;
+      font-weight: 700;
+      font-size: 10.5px;
+      border-bottom: 1px solid #cbd5e1;
+      padding: 6px 2px;
+    }
+
+    .col-roll { width: 42px; font-weight: 600; color: #475569; background: #fcfcfd; }
+    .col-name {
+      width: 185px;
+      text-align: left !important;
+      padding: 5px 8px !important;
+      white-space: normal !important;
+      background: #ffffff;
+    }
+    .col-name.clickable-name {
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+    .col-name.clickable-name:hover {
+      background: #eff6ff !important;
+      color: #1d4ed8;
+    }
+    .col-sub {
+      width: 38px;
+      font-weight: 700;
+      font-size: 10px;
+      color: #334155;
+      background: #f8fafc;
+    }
+    .col-day { width: 26px; font-weight: 600; }
+    .col-summary { width: 32px; font-weight: 700; background: #f8fafc; }
+
+    tr.stu-group-end td { border-bottom: 1.5px solid #cbd5e1 !important; }
+
+    /* Soft Status Colors */
+    .status-p { background: #f0fdf4; color: #166534; font-weight: 700; cursor: pointer; }
+    .status-a { background: #fef2f2; color: #b91c1c; font-weight: 700; cursor: pointer; }
+    .status-l { background: #fefce8; color: #a16207; font-weight: 700; cursor: pointer; }
+    .status-empty { background: #ffffff; color: #cbd5e1; font-weight: 400; cursor: pointer; }
+
+    .total-p { color: #166534; font-weight: 700; background: #f8fafc; }
+    .total-a { color: #b91c1c; font-weight: 700; background: #f8fafc; }
+    .total-l { color: #a16207; font-weight: 700; background: #f8fafc; }
+    .total-pct { color: #1e40af; font-weight: 700; background: #f1f5f9; }
+
+    .stu-name-text {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #0f172a;
+      line-height: 1.25;
+      display: block;
+    }
+
+    /* Report Header & Footer */
+    .print-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      padding-bottom: 8px;
+      margin-bottom: 8px;
+      border-bottom: 1.5px solid #334155;
+    }
+    .print-header h3 { margin: 0 0 3px; font-size: 14px; font-weight: 700; color: #0f172a; }
+    .print-meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 11px;
+      color: #475569;
+    }
+    .print-header-right { text-align: right; font-size: 11px; color: #334155; flex-shrink: 0; }
+    .print-teacher-lbl { font-size: 9.5px; color: #64748b; text-transform: uppercase; font-weight: 600; }
+    .print-teacher-val { margin: 0; font-weight: 700; color: #0f172a; font-size: 11.5px; }
+
+    .legend-inline {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 8px;
+      font-size: 10.5px;
+    }
+    .legend-tag {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      padding: 2px 7px;
+      border-radius: 4px;
+      color: #334155;
+    }
+    .pct-rule-tag {
+      background: #f1f5f9;
+      color: #334155;
+      border: 1px solid #cbd5e1;
+      padding: 0 6px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 600;
+    }
+
+    .print-footer-sign {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 24px;
+      padding-top: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #334155;
+    }
+    .sign-box {
+      border-top: 1px solid #64748b;
+      padding-top: 4px;
+      min-width: 160px;
+      text-align: center;
+    }
+
+    /* ==========================================
+       MOBILE RESPONSIVE CSS
+       ========================================== */
+    @media (max-width: 680px) {
+      .matrix-container {
+        margin: 0;
+        padding: 10px;
+        border-radius: 0;
+        border: none;
+      }
+      .top-bar h2 { font-size: 14.5px; }
+
+      .filter-bar {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        padding: 10px;
+      }
+      .filter-item,
+      .filter-item.compact-sm {
+        min-width: 0 !important;
+        flex: none !important;
+      }
+      .filter-item.wide-btn-item,
+      #pctModeBox,
+      #dateFilterBox {
+        grid-column: 1 / -1;
+      }
+      .filter-actions {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: 1fr auto auto;
+        gap: 6px;
+        margin-top: 2px;
+      }
+      .filter-item select,
+      .filter-item input[type="date"],
+      .combo-input,
+      .btn-open-modal,
+      .btn-filter {
+        height: 38px;
+        font-size: 13px;
+      }
+      .combo-list {
+        width: 100%;
+        max-width: 100%;
+      }
+
+      /* Mobile Bottom-Sheet Style Modal */
+      .sel-modal-backdrop {
+        padding: 0;
+        align-items: flex-end;
+      }
+      .sel-modal-card {
+        max-width: 100%;
+        max-height: 88vh;
+        border-radius: 16px 16px 0 0;
+      }
+      .sel-filter-row {
+        flex-direction: column;
+      }
+      .sel-batch-select {
+        width: 100%;
+      }
+      .sel-search-inp,
+      .sel-batch-select {
+        height: 38px;
+        font-size: 13px;
+      }
+      .sel-row {
+        padding: 10px;
+        font-size: 13px;
+      }
+      .sel-modal-footer {
+        display: grid;
+        grid-template-columns: 1fr 1.6fr;
+      }
+      .sel-modal-footer button {
+        width: 100%;
+        height: 40px !important;
+      }
+
+      /* Mobile Table & Header */
+      .print-header {
+        flex-direction: column;
+        gap: 6px;
+      }
+      .print-header-right {
+        text-align: left;
+      }
+      .matrix-table {
+        min-width: 920px;
+      }
+      .col-name { width: 155px; }
+      .col-day { width: 24px; }
+      .print-footer-sign {
+        gap: 14px;
+      }
+      .sign-box {
+        min-width: 120px;
+        font-size: 10px;
+      }
+    }
+
+    @media print {
+      body { background: #fff !important; }
+      .no-print { display: none !important; }
+      .matrix-container {
+        max-width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: none !important;
+      }
+      .page-break { page-break-before: always; }
+      .matrix-table { font-size: 9px; min-width: 0 !important; }
+      .col-day { width: 20px; }
+      .col-name { width: 145px; }
+      .status-p, .status-a, .status-l {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
     }
   </style>
 </head>
 <body>
 
-  <!-- Compact Individual Student Detail Card (Always Shows Full Day Attendance) -->
+  <!-- Compact Individual Student Detail Card -->
   <div class="student-detail-card no-print" id="studentDetailBox" style="display: none;">
     <div class="student-header">
       <div class="avatar" id="detailAvatar">01</div>
@@ -120,6 +728,75 @@
     </div>
   </div>
 
+  <!-- Simple 2-Tab Selection Modal (Students | Subjects) -->
+  <div class="sel-modal-backdrop no-print" id="selectionModal" onclick="if(event.target === this) closeSelectionModal()">
+    <div class="sel-modal-card">
+      <div class="sel-modal-header">
+        <h3>Select Students & Subjects</h3>
+        <button type="button" class="sel-modal-close" onclick="closeSelectionModal()" title="Close">×</button>
+      </div>
+
+      <!-- 2 Clean Tabs -->
+      <div class="sel-tabs">
+        <button type="button" class="sel-tab-btn active" id="tabBtnStudents" onclick="switchModalTab('students')">
+          Students <span class="sel-count-badge" id="modalStuCount">0</span>
+        </button>
+        <button type="button" class="sel-tab-btn" id="tabBtnSubjects" onclick="switchModalTab('subjects')">
+          Subjects <span class="sel-count-badge" id="modalSubCount">0</span>
+        </button>
+      </div>
+
+      <!-- TAB 1: STUDENTS -->
+      <div class="sel-tab-pane active" id="tabPaneStudents">
+        <div class="sel-tools-bar">
+          <div class="sel-filter-row">
+            <select id="modalStuBatchFilter" class="sel-batch-select" onchange="renderModalStudents()">
+              <option value="all">All Batches</option>
+            </select>
+            <input type="text" id="modalStuSearch" class="sel-search-inp" placeholder="Search Name / Roll No..." oninput="renderModalStudents()">
+          </div>
+          <div class="sel-action-row">
+            <span class="sel-visible-info" id="stuVisibleInfo">Showing 0</span>
+            <div class="sel-btn-group">
+              <button type="button" class="btn-xs primary-xs" onclick="toggleVisibleStudents(true)">Select Visible</button>
+              <button type="button" class="btn-xs" onclick="toggleVisibleStudents(false)">Clear Visible</button>
+            </div>
+          </div>
+        </div>
+        <div class="sel-list" id="modalStuList">
+          <div class="combo-empty">Select a batch first.</div>
+        </div>
+      </div>
+
+      <!-- TAB 2: SUBJECTS -->
+      <div class="sel-tab-pane" id="tabPaneSubjects">
+        <div class="sel-tools-bar">
+          <div class="sel-filter-row">
+            <select id="modalSubBatchFilter" class="sel-batch-select" onchange="renderModalSubjects()">
+              <option value="all">All Batches</option>
+            </select>
+            <input type="text" id="modalSubSearch" class="sel-search-inp" placeholder="Search Subject..." oninput="renderModalSubjects()">
+          </div>
+          <div class="sel-action-row">
+            <span class="sel-visible-info" id="subVisibleInfo">Showing 0</span>
+            <div class="sel-btn-group">
+              <button type="button" class="btn-xs primary-xs" onclick="toggleVisibleSubjects(true)">Select Visible</button>
+              <button type="button" class="btn-xs" onclick="toggleVisibleSubjects(false)">Clear Visible</button>
+            </div>
+          </div>
+        </div>
+        <div class="sel-list" id="modalSubList">
+          <div class="combo-empty">Select a batch first.</div>
+        </div>
+      </div>
+
+      <div class="sel-modal-footer">
+        <button type="button" class="btn-xs" style="height: 36px; padding: 0 14px;" onclick="closeSelectionModal()">Close</button>
+        <button type="button" class="btn-filter" style="height: 36px;" onclick="applyModalAndLoad()">Apply & Load Report</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Attendance Report Section -->
   <div class="matrix-container">
     <div class="top-bar no-print">
@@ -133,11 +810,12 @@
     </div>
 
     <div class="filter-bar no-print">
-      <div class="filter-item">
+      <div class="filter-item compact-sm">
         <label>View Type</label>
         <select id="viewMode" onchange="toggleViewMode()">
           <option value="monthly" selected>Monthly View</option>
-          <option value="daily">Daily View (By Date)</option>
+          <option value="daily">Daily View</option>
+          <option value="student">Student View</option>
         </select>
       </div>
 
@@ -145,26 +823,35 @@
       <div class="filter-item">
         <label>Batch</label>
         <div class="combo-wrap">
-          <input type="text" id="batchSearchInp" class="combo-input" placeholder="Select or type Batch..." autocomplete="off">
+          <input type="text" id="batchSearchInp" class="combo-input" placeholder="Select Batch..." autocomplete="off">
           <span class="combo-arrow">▼</span>
           <input type="hidden" id="filterBatch" value="">
           <div class="combo-list" id="batchComboList"></div>
         </div>
       </div>
 
-      <!-- Searchable Subject Combo -->
-      <div class="filter-item">
+      <!-- Searchable Subject Combo (Monthly & Daily View) -->
+      <div class="filter-item" id="subjectDropdownBox">
         <label>Subject</label>
         <div class="combo-wrap">
-          <input type="text" id="subjectSearchInp" class="combo-input" placeholder="Select or type Subject..." autocomplete="off" value="All Subjects">
+          <input type="text" id="subjectSearchInp" class="combo-input" placeholder="Select Subject..." autocomplete="off" value="All Subjects">
           <span class="combo-arrow">▼</span>
           <input type="hidden" id="filterSubject" value="all">
           <div class="combo-list" id="subjectComboList"></div>
         </div>
       </div>
 
-      <!-- Monthly Filters -->
-      <div class="filter-item" id="monthFilterBox">
+      <!-- Clean Modal Trigger Button (Student View Only) -->
+      <div class="filter-item wide-btn-item" id="studentModalTriggerBox" style="display: none;">
+        <label>Students & Subjects</label>
+        <button type="button" class="btn-open-modal" id="btnOpenSelModal" onclick="openSelectionModal()">
+          <span id="modalTriggerText">Select Batch first</span>
+          <span>⚙</span>
+        </button>
+      </div>
+
+      <!-- Month / Year -->
+      <div class="filter-item compact-sm" id="monthFilterBox">
         <label>Month</label>
         <select id="filterMonth">
           <option value="1">January</option>
@@ -182,7 +869,7 @@
         </select>
       </div>
 
-      <div class="filter-item" id="yearFilterBox">
+      <div class="filter-item compact-sm" id="yearFilterBox" style="min-width: 90px; flex: 0 1 95px;">
         <label>Year</label>
         <select id="filterYear">
           <option value="2026">2026</option>
@@ -197,14 +884,25 @@
         <input type="date" id="filterDate">
       </div>
 
+      <!-- Percentage Formula -->
+      <div class="filter-item" id="pctModeBox" style="min-width: 190px;">
+        <label>% Formula</label>
+        <select id="pctModeSelect" onchange="onPctModeChange()">
+          <option value="exclude_leave">Exclude Leave (P / P+A)</option>
+          <option value="leave_absent">Leave = Absent (P / Total)</option>
+          <option value="leave_present">Leave = Present (P+L / Total)</option>
+        </select>
+      </div>
+
       <div class="filter-actions">
         <button type="button" class="btn-filter" onclick="loadAttendance()">Filter</button>
+        <button type="button" class="btn-filter btn-csv-action" id="btnCsvDownload" onclick="downloadStudentCSV()" style="display: none;">CSV</button>
         <button type="button" class="btn-filter btn-print-action" id="btnDownload" onclick="Attendancedownload()" style="display: none;">Print / PDF</button>
       </div>
     </div>
 
-    <!-- Segmented P / A / L Status Filter Bar -->
-    <div id="dailyStatusSegmentWrap" class="no-print" style="display: none; margin-bottom: 12px;">
+    <!-- Segmented P / A / L Status Filter Bar (Daily View) -->
+    <div id="dailyStatusSegmentWrap" class="no-print" style="display: none; margin-bottom: 10px;">
       <div class="status-segment-bar" role="group" aria-label="Filter Daily Status">
         <button type="button" class="status-seg-btn active" data-val="all" onclick="setDailyStatusFilter('all', this)">All</button>
         <button type="button" class="status-seg-btn" data-val="present" onclick="setDailyStatusFilter('present', this)">Present (P)</button>
@@ -215,10 +913,10 @@
     </div>
 
     <div class="table-wrapper" id="printArea">
-      <table class="matrix-table">
+      <table class="matrix-table" style="min-width: 0;">
         <tbody id="matrixBody">
           <tr>
-            <td colspan="36" style="padding: 20px; color: #64748b; text-align: center;">Select filters and click 'Filter' to view the report.</td>
+            <td style="padding: 20px; color: #64748b; text-align: center;">Select filters and click 'Filter' to view the report.</td>
           </tr>
         </tbody>
       </table>
@@ -244,35 +942,86 @@
     let selectedBatchLabel = '';
     let selectedSubjectLabel = 'All Subjects';
 
+    // Student View States
+    let batchStudentsList = [];
+    let selectedStudentIds = new Set();
+    let selectedSubjectIds = new Set();
+    let studentViewRaw = null;
+
     const BATCH_OPTIONS = [
       { id: 'all', label: 'All Classes', tag: '' },
       ...ALL_BATCHES.map(b => ({ id: String(b.id), label: b.name, tag: '' }))
     ];
 
-    function getAllowedSubjectOptions() {
-      const selectedBatch = String(document.getElementById('filterBatch').value || '').trim();
-      let filteredSubs = [];
+    function calcAttendancePct(p, a, l, mode) {
+      let num = p;
+      let den = p + a;
+      if (mode === 'leave_absent') { num = p; den = p + a + l; }
+      else if (mode === 'leave_present') { num = p + l; den = p + a + l; }
+      return den > 0 ? Math.round((num / den) * 100) : 0;
+    }
 
+    function getPctModeLabel(mode) {
+      if (mode === 'leave_absent') return 'Leave = Absent';
+      if (mode === 'leave_present') return 'Leave = Present';
+      return 'Exclude Leave';
+    }
+
+    function getCurrentPctMode() {
+      return document.getElementById('pctModeSelect').value || 'exclude_leave';
+    }
+
+    function onPctModeChange() {
+      const modeVal = getCurrentPctMode();
+      try { localStorage.setItem('att_pct_mode', modeVal); } catch (e) {}
+
+      const viewMode = document.getElementById('viewMode').value;
+      if (viewMode === 'student' && studentViewRaw) {
+        renderStudentSheetMatrix();
+      } else if (viewMode === 'monthly' && globalReportData) {
+        renderPaginatedMatrix(
+          globalReportData,
+          document.getElementById('filterBatch').value,
+          document.getElementById('filterSubject').value || 'all',
+          document.getElementById('filterMonth').value,
+          document.getElementById('filterYear').value
+        );
+      }
+    }
+
+    function getTwoLetterCode(name, fallbackIdx = 0) {
+      const cleaned = String(name || '').replace(/[^a-zA-Z0-9\s]/g, '').trim();
+      if (!cleaned) return `S${fallbackIdx + 1}`.slice(0, 2).toUpperCase();
+      const parts = cleaned.split(/\s+/).filter(Boolean);
+      if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+      return cleaned.slice(0, 2).toUpperCase();
+    }
+
+    function getAllowedSubjectsList() {
+      const selectedBatch = String(document.getElementById('filterBatch').value || '').trim();
       if (selectedBatch === 'all') {
-        // 'All Classes' തിരഞ്ഞെടുത്താൽ 'All Classes'-ലേക്ക് ആഡ് ചെയ്തവ (batch_id === 'all') മാത്രം കാണിക്കുന്നു
-        filteredSubs = ALL_SUBJECTS.filter(s => String(s.batch_id || '').trim().toLowerCase() === 'all');
+        return [...ALL_SUBJECTS];
       } else if (selectedBatch) {
-        // 1. ആ ബാച്ചിലെ കുട്ടികൾ ഉൾപ്പെടുന്ന എല്ലാ ബാച്ചുകളും
         const allowedBatchIds = new Set(RELATED_BATCHES[selectedBatch] || [selectedBatch]);
         allowedBatchIds.add('all');
-
-        // 2. ആ ബാച്ചിലെ കുട്ടികൾക്ക് ഹാജർ രേഖപ്പെടുത്തിയിട്ടുള്ള എല്ലാ വിഷയങ്ങളും
         const allowedSubIds = new Set(RELATED_SUBJECTS[selectedBatch] || []);
-
-        filteredSubs = ALL_SUBJECTS.filter(s => {
+        return ALL_SUBJECTS.filter(s => {
           const sId = String(s.id || '').trim();
           const sb = String(s.batch_id || '').trim();
           return allowedBatchIds.has(sb) || allowedSubIds.has(sId);
         });
-      } else {
-        filteredSubs = [...ALL_SUBJECTS];
       }
+      return [...ALL_SUBJECTS];
+    }
 
+    function getAllowedSubjectOptions() {
+      const selectedBatch = String(document.getElementById('filterBatch').value || '').trim();
+      let filteredSubs = [];
+      if (selectedBatch === 'all') {
+        filteredSubs = ALL_SUBJECTS.filter(s => String(s.batch_id || '').trim().toLowerCase() === 'all');
+      } else {
+        filteredSubs = getAllowedSubjectsList();
+      }
       return [
         { id: 'all', label: 'All Subjects', tag: '' },
         ...filteredSubs.map(s => {
@@ -283,18 +1032,252 @@
       ];
     }
 
+    // ==========================================
+    // SIMPLE 2-TAB MODAL & FILTERED SELECT LOGIC
+    // ==========================================
+    function switchModalTab(tabName) {
+      const isStu = tabName === 'students';
+      document.getElementById('tabBtnStudents').classList.toggle('active', isStu);
+      document.getElementById('tabBtnSubjects').classList.toggle('active', !isStu);
+      document.getElementById('tabPaneStudents').classList.toggle('active', isStu);
+      document.getElementById('tabPaneSubjects').classList.toggle('active', !isStu);
+    }
+
+    function openSelectionModal() {
+      const batchId = document.getElementById('filterBatch').value;
+      if (!batchId) return alert('Please select a Batch first!');
+      renderModalStudents();
+      renderModalSubjects();
+      document.getElementById('selectionModal').classList.add('open');
+    }
+
+    function closeSelectionModal() {
+      document.getElementById('selectionModal').classList.remove('open');
+    }
+
+    function applyModalAndLoad() {
+      if (selectedStudentIds.size === 0) {
+        switchModalTab('students');
+        return alert('Please select at least one student!');
+      }
+      if (selectedSubjectIds.size === 0) {
+        switchModalTab('subjects');
+        return alert('Please select at least one subject!');
+      }
+      closeSelectionModal();
+      loadStudentMonthlySheet(document.getElementById('filterBatch').value);
+    }
+
+    function updateModalTriggerSummary() {
+      const txt = document.getElementById('modalTriggerText');
+      const allSubs = getAllowedSubjectsList();
+      if (!document.getElementById('filterBatch').value) {
+        txt.innerText = 'Select Batch first';
+        return;
+      }
+      txt.innerText = `Students: ${selectedStudentIds.size}/${batchStudentsList.length} • Subjects: ${selectedSubjectIds.size}/${allSubs.length}`;
+      document.getElementById('modalStuCount').innerText = `${selectedStudentIds.size}/${batchStudentsList.length}`;
+      document.getElementById('modalSubCount').innerText = `${selectedSubjectIds.size}/${allSubs.length}`;
+    }
+
+    // Populate Batch Filter Dropdowns inside Modal
+    function populateModalBatchFilters() {
+      // Student batches dropdown
+      const stuBatchSel = document.getElementById('modalStuBatchFilter');
+      const uniqueStuBatches = [...new Set(batchStudentsList.map(st => String(st.batch_name || '').trim()).filter(Boolean))].sort();
+      stuBatchSel.innerHTML = `<option value="all">All Batches (${batchStudentsList.length})</option>` +
+        uniqueStuBatches.map(b => `<option value="${b}">${b}</option>`).join('');
+
+      // Subject batches dropdown
+      const subBatchSel = document.getElementById('modalSubBatchFilter');
+      const allowedSubs = getAllowedSubjectsList();
+      const uniqueSubBatches = [...new Set(allowedSubs.map(s => BATCH_NAME_MAP[String(s.batch_id || '').trim()] || 'General'))].sort();
+      subBatchSel.innerHTML = `<option value="all">All Batches (${allowedSubs.length})</option>` +
+        uniqueSubBatches.map(b => `<option value="${b}">${b}</option>`).join('');
+    }
+
+    // Get currently filtered students in Modal
+    function getFilteredModalStudents() {
+      const batchFilter = document.getElementById('modalStuBatchFilter').value || 'all';
+      const q = String(document.getElementById('modalStuSearch').value || '').trim().toLowerCase();
+
+      return batchStudentsList.filter(st => {
+        const bName = String(st.batch_name || '').trim();
+        const matchBatch = (batchFilter === 'all' || bName === batchFilter);
+        const matchQuery = !q
+          || String(st.full_name || '').toLowerCase().includes(q)
+          || String(st.admission_no || '').toLowerCase().includes(q)
+          || String(st.roll_no || '').toLowerCase().includes(q);
+        return matchBatch && matchQuery;
+      });
+    }
+
+    function renderModalStudents() {
+      const list = document.getElementById('modalStuList');
+      const filtered = getFilteredModalStudents();
+      document.getElementById('stuVisibleInfo').innerText = `Showing ${filtered.length} of ${batchStudentsList.length}`;
+
+      if (batchStudentsList.length === 0) {
+        list.innerHTML = '<div class="combo-empty">No students found in this batch.</div>';
+        updateModalTriggerSummary();
+        return;
+      }
+      if (filtered.length === 0) {
+        list.innerHTML = '<div class="combo-empty">No matching students.</div>';
+        updateModalTriggerSummary();
+        return;
+      }
+
+      list.innerHTML = filtered.map(st => {
+        const adm = String(st.admission_no);
+        const roll = st.roll_no || adm;
+        const isChecked = selectedStudentIds.has(adm);
+        return `
+          <label class="sel-row ${isChecked ? 'checked' : ''}">
+            <input type="checkbox" value="${adm}" ${isChecked ? 'checked' : ''} onchange="onModalStuToggle(this)">
+            <span class="sel-code">${roll}</span>
+            <span class="sel-main-txt">${st.full_name || '-'}</span>
+            ${st.batch_name ? `<span class="sel-sub-tag">${st.batch_name}</span>` : ''}
+          </label>`;
+      }).join('');
+      updateModalTriggerSummary();
+    }
+
+    function onModalStuToggle(cb) {
+      const id = String(cb.value);
+      const row = cb.closest('.sel-row');
+      if (cb.checked) { selectedStudentIds.add(id); row.classList.add('checked'); }
+      else { selectedStudentIds.delete(id); row.classList.remove('checked'); }
+      updateModalTriggerSummary();
+    }
+
+    // ONLY ticks or unticks the currently filtered (visible) students!
+    function toggleVisibleStudents(checkState) {
+      const visible = getFilteredModalStudents();
+      visible.forEach(st => {
+        const adm = String(st.admission_no);
+        if (checkState) selectedStudentIds.add(adm);
+        else selectedStudentIds.delete(adm);
+      });
+      renderModalStudents();
+    }
+
+    // Get currently filtered subjects in Modal
+    function getFilteredModalSubjects() {
+      const subs = getAllowedSubjectsList();
+      const batchFilter = document.getElementById('modalSubBatchFilter').value || 'all';
+      const q = String(document.getElementById('modalSubSearch').value || '').trim().toLowerCase();
+
+      return subs.filter(s => {
+        const bName = BATCH_NAME_MAP[String(s.batch_id || '').trim()] || 'General';
+        const matchBatch = (batchFilter === 'all' || bName === batchFilter);
+        const matchQuery = !q || String(s.name || '').toLowerCase().includes(q) || bName.toLowerCase().includes(q);
+        return matchBatch && matchQuery;
+      });
+    }
+
+    function renderModalSubjects() {
+      const list = document.getElementById('modalSubList');
+      const allSubs = getAllowedSubjectsList();
+      const filtered = getFilteredModalSubjects();
+      document.getElementById('subVisibleInfo').innerText = `Showing ${filtered.length} of ${allSubs.length}`;
+
+      if (allSubs.length === 0) {
+        list.innerHTML = '<div class="combo-empty">No subjects found.</div>';
+        updateModalTriggerSummary();
+        return;
+      }
+      if (filtered.length === 0) {
+        list.innerHTML = '<div class="combo-empty">No matching subjects.</div>';
+        updateModalTriggerSummary();
+        return;
+      }
+
+      list.innerHTML = filtered.map((s, idx) => {
+        const idStr = String(s.id);
+        const code = getTwoLetterCode(s.name, idx);
+        const isChecked = selectedSubjectIds.has(idStr);
+        const bTag = BATCH_NAME_MAP[String(s.batch_id || '').trim()] || 'General';
+
+        return `
+          <label class="sel-row ${isChecked ? 'checked' : ''}">
+            <input type="checkbox" value="${idStr}" ${isChecked ? 'checked' : ''} onchange="onModalSubToggle(this)">
+            <span class="sel-code">${code}</span>
+            <span class="sel-main-txt">${s.name}</span>
+            <span class="sel-sub-tag">${bTag}</span>
+          </label>`;
+      }).join('');
+      updateModalTriggerSummary();
+    }
+
+    function onModalSubToggle(cb) {
+      const id = String(cb.value);
+      const row = cb.closest('.sel-row');
+      if (cb.checked) { selectedSubjectIds.add(id); row.classList.add('checked'); }
+      else { selectedSubjectIds.delete(id); row.classList.remove('checked'); }
+      updateModalTriggerSummary();
+    }
+
+    // ONLY ticks or unticks the currently filtered (visible) subjects!
+    function toggleVisibleSubjects(checkState) {
+      const visible = getFilteredModalSubjects();
+      visible.forEach(s => {
+        const idStr = String(s.id);
+        if (checkState) selectedSubjectIds.add(idStr);
+        else selectedSubjectIds.delete(idStr);
+      });
+      renderModalSubjects();
+    }
+
+    async function loadStudentsForBatch(batchId) {
+      batchStudentsList = [];
+      selectedStudentIds.clear();
+      selectedSubjectIds.clear();
+
+      const subs = getAllowedSubjectsList();
+      subs.forEach(s => selectedSubjectIds.add(String(s.id)));
+      updateModalTriggerSummary();
+
+      if (!batchId) return;
+      document.getElementById('modalTriggerText').innerText = 'Loading students...';
+
+      try {
+        const month = document.getElementById('filterMonth').value;
+        const year = document.getElementById('filterYear').value;
+        const res = await fetch(`/api/monthly-matrix?batch_id=${encodeURIComponent(batchId)}&subject_id=all&month=${month}&year=${year}`);
+        const data = await res.json();
+        if (data.success && Array.isArray(data.students)) {
+          const seen = new Set();
+          batchStudentsList = data.students
+            .filter(st => {
+              const adm = String(st.admission_no);
+              if (seen.has(adm)) return false;
+              seen.add(adm);
+              return true;
+            })
+            .sort((a, b) => {
+              const rA = parseInt(String(a.roll_no || a.admission_no).replace(/\D/g, '')) || 0;
+              const rB = parseInt(String(b.roll_no || b.admission_no).replace(/\D/g, '')) || 0;
+              return rA - rB;
+            });
+
+          batchStudentsList.forEach(st => selectedStudentIds.add(String(st.admission_no)));
+        }
+      } catch (e) {}
+
+      populateModalBatchFilters();
+      renderModalStudents();
+      renderModalSubjects();
+      updateModalTriggerSummary();
+    }
+
+    // ==========================================
+    // SEARCHABLE COMBO DROPDOWNS
+    // ==========================================
     function renderComboDropdown(listEl, options, query, currentVal, onSelect) {
       const q = String(query || '').trim().toLowerCase();
       let matched = options.filter(opt => !q || opt.label.toLowerCase().includes(q) || (opt.tag && opt.tag.toLowerCase().includes(q)));
-
-      // ടൈപ്പ് ചെയ്യുമ്പോൾ മാച്ച് ആകുന്നവ മുകളിലേക്ക് കൊണ്ടുവരുന്നു
-      if (q) {
-        matched.sort((a, b) => {
-          const aStarts = a.label.toLowerCase().startsWith(q) ? 0 : 1;
-          const bStarts = b.label.toLowerCase().startsWith(q) ? 0 : 1;
-          return aStarts - bStarts;
-        });
-      }
+      if (q) matched.sort((a, b) => (a.label.toLowerCase().startsWith(q) ? 0 : 1) - (b.label.toLowerCase().startsWith(q) ? 0 : 1));
 
       if (matched.length === 0) {
         listEl.innerHTML = '<div class="combo-empty">No matching options</div>';
@@ -305,14 +1288,12 @@
         <div class="combo-item ${String(opt.id) === String(currentVal) ? 'selected' : ''}" data-id="${opt.id}">
           <span>${opt.label}</span>
           ${opt.tag ? `<span class="combo-item-tag">${opt.tag}</span>` : ''}
-        </div>
-      `).join('');
+        </div>`).join('');
 
       listEl.querySelectorAll('.combo-item').forEach(el => {
         el.addEventListener('mousedown', (e) => {
           e.preventDefault();
-          const id = el.getAttribute('data-id');
-          const found = options.find(o => String(o.id) === String(id));
+          const found = options.find(o => String(o.id) === String(el.getAttribute('data-id')));
           if (found) onSelect(found);
         });
       });
@@ -333,10 +1314,13 @@
         selectedBatchLabel = opt.label;
         batchList.classList.remove('open');
 
-        // Reset Subject to 'All Subjects' whenever batch changes
         subHidden.value = 'all';
         subInp.value = 'All Subjects';
         selectedSubjectLabel = 'All Subjects';
+
+        if (document.getElementById('viewMode').value === 'student') {
+          loadStudentsForBatch(opt.id);
+        }
       }
 
       function selectSubject(opt) {
@@ -351,17 +1335,12 @@
         renderComboDropdown(batchList, BATCH_OPTIONS, '', batchHidden.value, selectBatch);
         batchList.classList.add('open');
       });
-
       batchInp.addEventListener('input', () => {
         renderComboDropdown(batchList, BATCH_OPTIONS, batchInp.value, batchHidden.value, selectBatch);
         batchList.classList.add('open');
       });
-
       batchInp.addEventListener('blur', () => {
-        setTimeout(() => {
-          batchList.classList.remove('open');
-          batchInp.value = selectedBatchLabel;
-        }, 150);
+        setTimeout(() => { batchList.classList.remove('open'); batchInp.value = selectedBatchLabel; }, 150);
       });
 
       subInp.addEventListener('focus', () => {
@@ -369,17 +1348,12 @@
         renderComboDropdown(subList, getAllowedSubjectOptions(), '', subHidden.value, selectSubject);
         subList.classList.add('open');
       });
-
       subInp.addEventListener('input', () => {
         renderComboDropdown(subList, getAllowedSubjectOptions(), subInp.value, subHidden.value, selectSubject);
         subList.classList.add('open');
       });
-
       subInp.addEventListener('blur', () => {
-        setTimeout(() => {
-          subList.classList.remove('open');
-          subInp.value = selectedSubjectLabel;
-        }, 150);
+        setTimeout(() => { subList.classList.remove('open'); subInp.value = selectedSubjectLabel; }, 150);
       });
     }
 
@@ -388,6 +1362,13 @@
       document.getElementById('filterMonth').value = now.getMonth() + 1;
       document.getElementById('filterYear').value = now.getFullYear();
       document.getElementById('filterDate').value = now.toISOString().split('T')[0];
+
+      try {
+        const savedPct = localStorage.getItem('att_pct_mode');
+        if (savedPct && ['exclude_leave', 'leave_absent', 'leave_present'].includes(savedPct)) {
+          document.getElementById('pctModeSelect').value = savedPct;
+        }
+      } catch (e) {}
 
       setupSearchableCombos();
     });
@@ -402,34 +1383,50 @@
       if (btnEl) btnEl.classList.add('active');
 
       if (document.getElementById('viewMode').value === 'daily' && globalReportData) {
-        const batch_id = document.getElementById('filterBatch').value;
-        const subject_id = document.getElementById('filterSubject').value;
-        const selectedDate = document.getElementById('filterDate').value;
-        renderDailyReport(globalReportData, batch_id, subject_id, selectedDate);
+        renderDailyReport(
+          globalReportData,
+          document.getElementById('filterBatch').value,
+          document.getElementById('filterSubject').value,
+          document.getElementById('filterDate').value
+        );
       }
     }
 
     function toggleViewMode() {
       const mode = document.getElementById('viewMode').value;
       const isDaily = mode === 'daily';
+      const isStudent = mode === 'student';
 
       document.getElementById('monthFilterBox').style.display = isDaily ? 'none' : '';
       document.getElementById('yearFilterBox').style.display = isDaily ? 'none' : '';
       document.getElementById('dateFilterBox').style.display = isDaily ? '' : 'none';
       document.getElementById('dailyStatusSegmentWrap').style.display = isDaily ? 'block' : 'none';
+      document.getElementById('pctModeBox').style.display = isDaily ? 'none' : '';
 
-      document.getElementById('reportHeading').innerText = isDaily
-        ? 'Daily Attendance Report'
-        : 'Monthly Attendance Matrix';
+      document.getElementById('subjectDropdownBox').style.display = isStudent ? 'none' : '';
+      document.getElementById('studentModalTriggerBox').style.display = isStudent ? '' : 'none';
+
+      if (isStudent) {
+        document.getElementById('reportHeading').innerText = 'Student Subject-Wise Monthly Sheet';
+        const batchId = document.getElementById('filterBatch').value;
+        if (batchId) loadStudentsForBatch(batchId);
+        else updateModalTriggerSummary();
+      } else if (isDaily) {
+        document.getElementById('reportHeading').innerText = 'Daily Attendance Report';
+      } else {
+        document.getElementById('reportHeading').innerText = 'Monthly Attendance Matrix';
+      }
 
       document.getElementById('btnDownload').style.display = 'none';
+      document.getElementById('btnCsvDownload').style.display = 'none';
       closeStudentDetail();
       globalReportData = null;
+      studentViewRaw = null;
       document.getElementById('printArea').innerHTML = `
-        <table class="matrix-table">
+        <table class="matrix-table" style="min-width: 0;">
           <tbody>
             <tr>
-              <td colspan="36" style="padding: 20px; color: #64748b; text-align: center;">Select filters and click 'Filter' to view the report.</td>
+              <td style="padding: 20px; color: #64748b; text-align: center;">Select filters and click 'Filter' to view the report.</td>
             </tr>
           </tbody>
         </table>`;
@@ -440,10 +1437,13 @@
       const batch_id = document.getElementById('filterBatch').value;
       const subject_id = document.getElementById('filterSubject').value || 'all';
       const downloadBtn = document.getElementById('btnDownload');
+      const csvBtn = document.getElementById('btnCsvDownload');
 
       downloadBtn.style.display = 'none';
+      csvBtn.style.display = 'none';
 
       if (!batch_id) return alert('Please select a batch!');
+      if (mode === 'student') return loadStudentMonthlySheet(batch_id);
 
       let month, year, selectedDate = '';
       if (mode === 'daily') {
@@ -484,6 +1484,256 @@
       }
     }
 
+    async function loadStudentMonthlySheet(batch_id) {
+      const month = parseInt(document.getElementById('filterMonth').value, 10);
+      const year = parseInt(document.getElementById('filterYear').value, 10);
+      const printArea = document.getElementById('printArea');
+
+      if (selectedStudentIds.size === 0) { openSelectionModal(); return; }
+
+      const allSubs = getAllowedSubjectsList();
+      const targetSubs = allSubs.filter(s => selectedSubjectIds.has(String(s.id)));
+      if (targetSubs.length === 0) { openSelectionModal(); return; }
+
+      printArea.innerHTML = '<div style="padding: 20px; text-align: center; color: #475569;">Loading subject-wise monthly sheet...</div>';
+
+      try {
+        const requests = targetSubs.map(sub =>
+          fetch(`/api/monthly-matrix?batch_id=all&subject_id=${encodeURIComponent(sub.id)}&month=${month}&year=${year}`)
+            .then(r => r.json())
+            .then(data => ({ sub, data }))
+            .catch(() => ({ sub, data: null }))
+        );
+
+        const results = await Promise.all(requests);
+        const daysInMonth = new Date(year, month, 0).getDate();
+        const attBySub = {};
+        const studentsMap = {};
+
+        batchStudentsList.forEach(st => { studentsMap[String(st.admission_no)] = st; });
+
+        results.forEach(({ sub, data }) => {
+          const sId = String(sub.id);
+          if (data && data.success) {
+            if (Array.isArray(data.students)) {
+              data.students.forEach(st => {
+                const adm = String(st.admission_no);
+                if (!studentsMap[adm]) studentsMap[adm] = st;
+              });
+            }
+            attBySub[sId] = data.attMap || {};
+          } else {
+            attBySub[sId] = {};
+          }
+        });
+
+        studentViewRaw = {
+          batch_id,
+          month,
+          year,
+          daysInMonth,
+          studentsMap,
+          subjects: targetSubs.map((s, idx) => ({
+            id: String(s.id),
+            name: s.name,
+            batchLabel: BATCH_NAME_MAP[String(s.batch_id || '')] || '',
+            code: getTwoLetterCode(s.name, idx)
+          })),
+          attBySub
+        };
+
+        renderStudentSheetMatrix();
+        document.getElementById('btnDownload').style.display = 'inline-block';
+        document.getElementById('btnCsvDownload').style.display = 'inline-block';
+      } catch (err) {
+        printArea.innerHTML = '<div style="padding: 20px; text-align: center; color: red;">Failed to load student monthly sheet.</div>';
+      }
+    }
+
+    function renderStudentSheetMatrix() {
+      if (!studentViewRaw) return;
+      const printArea = document.getElementById('printArea');
+      const { month, year, daysInMonth, studentsMap, subjects, attBySub } = studentViewRaw;
+      const activeSubs = subjects.filter(s => selectedSubjectIds.has(s.id));
+      const activeStudents = batchStudentsList.filter(st => selectedStudentIds.has(String(st.admission_no)));
+      const pctMode = getCurrentPctMode();
+      const pctLabel = getPctModeLabel(pctMode);
+      const monthText = document.getElementById('filterMonth').options[month - 1].text;
+      const printedOn = new Date().toLocaleDateString('en-GB');
+
+      if (activeStudents.length === 0 || activeSubs.length === 0) {
+        printArea.innerHTML = '<div style="padding: 18px; text-align: center; color: #64748b;">Please select students and subjects.</div>';
+        return;
+      }
+
+      const legendHtml = activeSubs.map(s =>
+        `<span class="legend-tag"><strong>${s.code}</strong>: ${s.name}${s.batchLabel && s.batchLabel !== selectedBatchLabel ? ` (${s.batchLabel})` : ''}</span>`
+      ).join('');
+
+      const subCount = activeSubs.length;
+      const maxRowsPerPage = 30;
+      const studentsPerPage = Math.max(1, Math.floor(maxRowsPerPage / subCount));
+      const totalPages = Math.ceil(activeStudents.length / studentsPerPage);
+      let fullHtml = '';
+
+      for (let pIdx = 0; pIdx < totalPages; pIdx++) {
+        const pageStudents = activeStudents.slice(pIdx * studentsPerPage, (pIdx + 1) * studentsPerPage);
+        const pageClass = pIdx > 0 ? 'print-page page-break' : 'print-page';
+        const isFirstPage = pIdx === 0;
+        const isLastPage = pIdx === totalPages - 1;
+
+        fullHtml += `
+          <div class="${pageClass}">
+            ${isFirstPage ? `
+              <div class="print-header">
+                <div class="print-header-left">
+                  <h3>Monthly Attendance Sheet — ${monthText} ${year}</h3>
+                  <div class="print-meta-row">
+                    <span>Batch: <strong>${selectedBatchLabel || 'All Classes'}</strong></span>
+                    <span>Students: <strong>${activeStudents.length}</strong></span>
+                    <span class="pct-rule-tag">% Rule: ${pctLabel}</span>
+                  </div>
+                </div>
+                <div class="print-header-right">
+                  <div class="print-teacher-lbl">Page ${pIdx + 1} / ${totalPages}</div>
+                  <div style="font-size: 9.5px; color: #64748b;">Printed: ${printedOn}</div>
+                </div>
+              </div>
+              <div class="legend-inline">${legendHtml}</div>
+            ` : ''}
+
+            <table class="matrix-table">
+              <thead>
+                <tr>
+                  <th class="col-roll">Roll</th>
+                  <th class="col-name">Student Name</th>
+                  <th class="col-sub">Sub</th>
+                  ${Array.from({ length: daysInMonth }, (_, i) => `<th class="col-day">${i + 1}</th>`).join('')}
+                  <th class="col-summary">P</th>
+                  <th class="col-summary">A</th>
+                  <th class="col-summary">L</th>
+                  <th class="col-summary">%</th>
+                </tr>
+              </thead>
+              <tbody>`;
+
+        pageStudents.forEach((stItem, idx) => {
+          const admNo = String(stItem.admission_no);
+          const student = studentsMap[admNo] || stItem;
+          const rollNo = student.roll_no || admNo || String((pIdx * studentsPerPage) + idx + 1).padStart(2, '0');
+
+          activeSubs.forEach((sub, rIdx) => {
+            let p = 0, a = 0, l = 0;
+            const stuMap = attBySub[sub.id] ? attBySub[sub.id][admNo] : null;
+            const cells = [];
+
+            for (let d = 1; d <= daysInMonth; d++) {
+              const raw = stuMap ? stuMap[d] : null;
+              const st = raw ? String(raw).trim().toLowerCase() : '';
+              const fullDate = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+
+              if (st === 'present') {
+                p++;
+                cells.push(`<td class="status-p" onclick="showStudentDay('${admNo}', '${fullDate}')" title="${sub.name} (${fullDate})">P</td>`);
+              } else if (st === 'absent') {
+                a++;
+                cells.push(`<td class="status-a" onclick="showStudentDay('${admNo}', '${fullDate}')" title="${sub.name} (${fullDate})">A</td>`);
+              } else if (st === 'leave') {
+                l++;
+                cells.push(`<td class="status-l" onclick="showStudentDay('${admNo}', '${fullDate}')" title="${sub.name} (${fullDate})">L</td>`);
+              } else {
+                cells.push(`<td class="status-empty" onclick="showStudentDay('${admNo}', '${fullDate}')" title="${sub.name} (${fullDate})">·</td>`);
+              }
+            }
+
+            const pct = calcAttendancePct(p, a, l, pctMode);
+            const isFirstRow = rIdx === 0;
+            const isLastRow = rIdx === subCount - 1;
+            fullHtml += `<tr${isLastRow ? ' class="stu-group-end"' : ''}>`;
+
+            if (isFirstRow) {
+              fullHtml += `
+                <td class="col-roll" rowspan="${subCount}">${rollNo}</td>
+                <td class="col-name clickable-name" rowspan="${subCount}" onclick="openLatestStudentDay('${admNo}')" title="Click to view daily attendance card">
+                  <span class="stu-name-text">${student.full_name || '-'}</span>
+                </td>`;
+            }
+
+            fullHtml += `
+                <td class="col-sub" title="${sub.name}">${sub.code}</td>
+                ${cells.join('')}
+                <td class="total-p">${p}</td>
+                <td class="total-a">${a}</td>
+                <td class="total-l">${l}</td>
+                <td class="total-pct">${pct}%</td>
+              </tr>`;
+          });
+        });
+
+        fullHtml += `
+              </tbody>
+            </table>
+            ${isLastPage ? `
+              <div class="print-footer-sign">
+                <div class="sign-box">Class Teacher / In-Charge</div>
+                <div class="sign-box">Principal / Authorized Sign</div>
+              </div>` : ''}
+          </div>`;
+      }
+
+      printArea.innerHTML = fullHtml;
+    }
+
+    function downloadStudentCSV() {
+      if (!studentViewRaw) return alert('No student report loaded!');
+      const { month, year, daysInMonth, studentsMap, subjects, attBySub } = studentViewRaw;
+      const activeSubs = subjects.filter(s => selectedSubjectIds.has(s.id));
+      const activeStudents = batchStudentsList.filter(st => selectedStudentIds.has(String(st.admission_no)));
+      const pctMode = getCurrentPctMode();
+
+      if (activeStudents.length === 0 || activeSubs.length === 0) {
+        return alert('Please select at least one student and subject!');
+      }
+
+      const dayHeaders = Array.from({ length: daysInMonth }, (_, i) => String(i + 1));
+      const headers = ['Roll', 'Adm No', 'Student Name', 'Sub Code', 'Subject', ...dayHeaders, 'P', 'A', 'L', `% (${getPctModeLabel(pctMode)})`];
+      const rows = [headers];
+
+      activeStudents.forEach(stItem => {
+        const admNo = String(stItem.admission_no);
+        const student = studentsMap[admNo] || stItem;
+        const rollNo = student.roll_no || admNo;
+
+        activeSubs.forEach(sub => {
+          let p = 0, a = 0, l = 0;
+          const stuMap = attBySub[sub.id] ? attBySub[sub.id][admNo] : null;
+          const dayVals = [];
+
+          for (let d = 1; d <= daysInMonth; d++) {
+            const st = (stuMap && stuMap[d]) ? String(stuMap[d]).trim().toLowerCase() : '';
+            if (st === 'present') { p++; dayVals.push('P'); }
+            else if (st === 'absent') { a++; dayVals.push('A'); }
+            else if (st === 'leave') { l++; dayVals.push('L'); }
+            else dayVals.push('-');
+          }
+
+          const pct = calcAttendancePct(p, a, l, pctMode) + '%';
+          rows.push([rollNo, admNo, student.full_name || '-', sub.code, sub.name, ...dayVals, p, a, l, pct]);
+        });
+      });
+
+      const csvContent = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `attendance_sheet_${year}_${String(month).padStart(2, '0')}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
     function renderDailyReport(data, batch_id, subject_id, selectedDate) {
       const printArea = document.getElementById('printArea');
       const isAllBatch = batch_id === 'all';
@@ -501,31 +1751,18 @@
       });
 
       let pTotal = 0, aTotal = 0, lTotal = 0;
-
       const enriched = studentList.map(st => {
         const rawStatus = (data.attMap[st.admission_no] && data.attMap[st.admission_no][dayNum])
           ? String(data.attMap[st.admission_no][dayNum]).trim().toLowerCase()
           : 'unmarked';
-
         if (rawStatus === 'present') pTotal++;
         else if (rawStatus === 'absent') aTotal++;
         else if (rawStatus === 'leave') lTotal++;
-
         return { ...st, dayStatus: rawStatus };
       });
 
-      const filteredList = statusFilter === 'all'
-        ? enriched
-        : enriched.filter(st => st.dayStatus === statusFilter);
-
-      const filterLabelMap = {
-        all: 'All Students',
-        present: 'Present Only (P)',
-        absent: 'Absent Only (A)',
-        leave: 'Leave Only (L)',
-        unmarked: 'Not Marked (-)'
-      };
-
+      const filteredList = statusFilter === 'all' ? enriched : enriched.filter(st => st.dayStatus === statusFilter);
+      const filterLabelMap = { all: 'All Students', present: 'Present Only (P)', absent: 'Absent Only (A)', leave: 'Leave Only (L)', unmarked: 'Not Marked (-)' };
       const pageSize = 35;
       const totalPages = Math.max(1, Math.ceil(filteredList.length / pageSize));
       let fullHtml = '';
@@ -547,79 +1784,59 @@
                     <span>Batch: <strong>${isAllBatch ? 'All Classes' : batchText}</strong></span>
                     <span>Subject: <strong>${subjectText}</strong></span>
                     <span>Filter: <strong>${filterLabelMap[statusFilter]}</strong></span>
-                    <span>Total Pages: <strong>${totalPages}</strong></span>
                   </div>
                 </div>
                 <div class="print-header-right">
                   <div class="print-teacher-lbl">Marked Teacher</div>
                   <p class="print-teacher-val">${markedTeacherName}</p>
-                  <div style="font-size: 10px; color: #64748b; margin-top: 2px;">Printed: ${printedOn}</div>
+                  <div style="font-size: 9.5px; color: #64748b;">Printed: ${printedOn}</div>
                 </div>
               </div>
-
-              <div class="daily-summary-strip" style="margin-top: 8px;">
+              <div class="daily-summary-strip" style="margin-bottom: 8px;">
                 <span class="sum-pill all">Total: ${enriched.length}</span>
                 <span class="sum-pill p">Present (P): ${pTotal}</span>
                 <span class="sum-pill a">Absent (A): ${aTotal}</span>
                 <span class="sum-pill l">Leave (L): ${lTotal}</span>
               </div>
             ` : ''}
-
-            <table class="matrix-table daily-table">
+            <table class="matrix-table" style="table-layout: auto; min-width: 580px;">
               <thead>
                 <tr>
-                  <th class="center" style="width: 45px;">#</th>
-                  <th class="center" style="width: 70px;">Roll No</th>
-                  <th style="width: 105px;">Adm No</th>
-                  <th>Student Name</th>
-                  <th>Batch</th>
-                  <th class="center" style="width: 115px;">Status</th>
+                  <th style="width: 42px;">#</th>
+                  <th style="width: 65px;">Roll No</th>
+                  <th style="width: 100px;">Adm No</th>
+                  <th style="text-align:left; padding-left:10px;">Student Name</th>
+                  <th style="width: 145px;">Batch</th>
+                  <th style="width: 110px;">Status</th>
                 </tr>
               </thead>
               <tbody>`;
 
         if (pageStudents.length === 0) {
-          fullHtml += `<tr><td colspan="6" style="text-align: center; padding: 18px; color: #64748b;">No students found for "${filterLabelMap[statusFilter]}" on ${selectedDate}.</td></tr>`;
+          fullHtml += `<tr><td colspan="6" style="padding: 18px; color: #64748b;">No students found for "${filterLabelMap[statusFilter]}" on ${selectedDate}.</td></tr>`;
         } else {
           pageStudents.forEach((st, idx) => {
             const serialNo = (pIdx * pageSize) + idx + 1;
             const rollNo = st.roll_no || st.admission_no || '-';
-            let statusCell = '';
-
-            if (st.dayStatus === 'present') {
-              statusCell = `<td class="status-p center">P (Present)</td>`;
-            } else if (st.dayStatus === 'absent') {
-              statusCell = `<td class="status-a center">A (Absent)</td>`;
-            } else if (st.dayStatus === 'leave') {
-              statusCell = `<td class="status-l center">L (Leave)</td>`;
-            } else {
-              statusCell = `<td class="center" style="color: #94a3b8;">Not Marked (-)</td>`;
-            }
+            let statusCell = `<td class="status-empty">Not Marked</td>`;
+            if (st.dayStatus === 'present') statusCell = `<td class="status-p">P (Present)</td>`;
+            else if (st.dayStatus === 'absent') statusCell = `<td class="status-a">A (Absent)</td>`;
+            else if (st.dayStatus === 'leave') statusCell = `<td class="status-l">L (Leave)</td>`;
 
             fullHtml += `
-              <tr style="cursor: pointer;" onclick="showStudentDay('${st.admission_no}', '${selectedDate}')" title="Click to view full day attendance">
-                <td class="center">${serialNo}</td>
-                <td class="center"><strong>${rollNo}</strong></td>
+              <tr style="cursor: pointer;" onclick="showStudentDay('${st.admission_no}', '${selectedDate}')">
+                <td>${serialNo}</td>
+                <td><strong>${rollNo}</strong></td>
                 <td>${st.admission_no}</td>
-                <td style="font-weight: 600;">${st.full_name || '-'}</td>
+                <td class="clickable-name" style="text-align:left; padding-left:10px; font-weight: 600;">${st.full_name || '-'}</td>
                 <td>${st.batch_name || '-'}</td>
                 ${statusCell}
               </tr>`;
           });
         }
 
-        fullHtml += `
-              </tbody>
-            </table>
-            ${isLastPage ? `
-              <div class="print-footer-sign">
-                <div class="sign-box">Class Teacher / In-Charge</div>
-                <div class="sign-box">Principal / Authorized Sign</div>
-              </div>
-            ` : ''}
-          </div>`;
+        fullHtml += `</tbody></table>${isLastPage ? `<div class="print-footer-sign"><div class="sign-box">Class Teacher / In-Charge</div><div class="sign-box">Principal / Authorized Sign</div></div>` : ''}</div>`;
       }
-
       printArea.innerHTML = fullHtml;
     }
 
@@ -631,6 +1848,8 @@
       const monthText = document.getElementById('filterMonth').options[document.getElementById('filterMonth').selectedIndex].text;
       const markedTeacherName = data.markedTeachers || '-';
       const printedOn = new Date().toLocaleDateString('en-GB');
+      const pctMode = getCurrentPctMode();
+      const pctLabel = getPctModeLabel(pctMode);
 
       let studentList = [...data.students];
       if (isAllBatch) {
@@ -642,9 +1861,7 @@
       }
 
       const pageSize = 28;
-      const totalStudents = studentList.length;
-      const totalPages = Math.ceil(totalStudents / pageSize);
-
+      const totalPages = Math.ceil(studentList.length / pageSize);
       let fullHtml = '';
 
       for (let pIdx = 0; pIdx < totalPages; pIdx++) {
@@ -662,13 +1879,13 @@
                   <div class="print-meta-row">
                     <span>Batch: <strong>${isAllBatch ? 'All Classes' : batchText}</strong></span>
                     <span>Subject: <strong>${subjectText}</strong></span>
-                    <span>Total Pages: <strong>${totalPages}</strong></span>
+                    <span class="pct-rule-tag">% Rule: ${pctLabel}</span>
                   </div>
                 </div>
                 <div class="print-header-right">
                   <div class="print-teacher-lbl">Marked Teacher</div>
                   <p class="print-teacher-val">${markedTeacherName}</p>
-                  <div style="font-size: 9.5px; color: #64748b; margin-top: 2px;">Printed: ${printedOn}</div>
+                  <div style="font-size: 9.5px; color: #64748b;">Printed: ${printedOn}</div>
                 </div>
               </div>
             ` : ''}
@@ -676,12 +1893,12 @@
               <thead>
                 <tr>
                   <th class="col-roll">Roll</th>
-                  <th class="col-name">Student Name</th>`;
-
-        for (let d = 1; d <= data.daysInMonth; d++) {
-          fullHtml += `<th>${d}</th>`;
-        }
-        fullHtml += `<th class="col-summary">P</th><th class="col-summary">A</th><th class="col-summary">L</th><th class="col-summary">%</th>
+                  <th class="col-name">Student Name</th>
+                  ${Array.from({ length: data.daysInMonth }, (_, i) => `<th class="col-day">${i + 1}</th>`).join('')}
+                  <th class="col-summary">P</th>
+                  <th class="col-summary">A</th>
+                  <th class="col-summary">L</th>
+                  <th class="col-summary">%</th>
                 </tr>
               </thead>
               <tbody>`;
@@ -690,59 +1907,44 @@
           let p = 0, a = 0, l = 0;
           const rollNo = st.roll_no || st.admission_no || String((pIdx * pageSize) + idx + 1).padStart(2, '0');
           const admNo = st.admission_no;
-
-          let row = `<tr>
-            <td class="col-roll">${rollNo}</td>
-            <td class="col-name" style="cursor: pointer; font-weight: 600;" onclick="openLatestStudentDay('${admNo}')">
-              ${st.full_name || '-'}
-            </td>`;
+          const cells = [];
 
           for (let d = 1; d <= data.daysInMonth; d++) {
             const status = data.attMap[admNo] ? data.attMap[admNo][d] : null;
             const fullDate = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-
-            if (status === 'present') {
-              p++;
-              row += `<td class="status-p" style="cursor: pointer;" onclick="showStudentDay('${admNo}', '${fullDate}')" title="Click to view full day details">P</td>`;
-            } else if (status === 'leave') {
-              l++;
-              row += `<td class="status-l" style="cursor: pointer;" onclick="showStudentDay('${admNo}', '${fullDate}')" title="Click to view full day details">L</td>`;
-            } else if (status === 'absent') {
-              a++;
-              row += `<td class="status-a" style="cursor: pointer;" onclick="showStudentDay('${admNo}', '${fullDate}')" title="Click to view full day details">A</td>`;
-            } else {
-              row += `<td style="cursor: pointer; color: #94a3b8;" onclick="showStudentDay('${admNo}', '${fullDate}')" title="Click to view full day details">-</td>`;
-            }
+            if (status === 'present') { p++; cells.push(`<td class="status-p" onclick="showStudentDay('${admNo}', '${fullDate}')">P</td>`); }
+            else if (status === 'leave') { l++; cells.push(`<td class="status-l" onclick="showStudentDay('${admNo}', '${fullDate}')">L</td>`); }
+            else if (status === 'absent') { a++; cells.push(`<td class="status-a" onclick="showStudentDay('${admNo}', '${fullDate}')">A</td>`); }
+            else { cells.push(`<td class="status-empty" onclick="showStudentDay('${admNo}', '${fullDate}')">·</td>`); }
           }
 
-          const totalWorkingMarked = p + a;
-          const pct = totalWorkingMarked > 0 ? Math.round((p / totalWorkingMarked) * 100) : 0;
+          const pct = calcAttendancePct(p, a, l, pctMode);
 
-          row += `
-            <td class="total-p">${p}</td>
-            <td class="total-a">${a}</td>
-            <td class="total-l">${l}</td>
-            <td class="total-pct">${pct}%</td>
-          </tr>`;
-          fullHtml += row;
+          fullHtml += `
+            <tr>
+              <td class="col-roll">${rollNo}</td>
+              <td class="col-name clickable-name" onclick="openLatestStudentDay('${admNo}')" title="Click to view daily attendance card">
+                <span class="stu-name-text">${st.full_name || '-'}</span>
+              </td>
+              ${cells.join('')}
+              <td class="total-p">${p}</td>
+              <td class="total-a">${a}</td>
+              <td class="total-l">${l}</td>
+              <td class="total-pct">${pct}%</td>
+            </tr>`;
         });
 
-        fullHtml += `
-              </tbody>
-            </table>
-            ${isLastPage ? `
-              <div class="print-footer-sign">
-                <div class="sign-box">Class Teacher / In-Charge</div>
-                <div class="sign-box">Principal / Authorized Sign</div>
-              </div>
-            ` : ''}
-          </div>`;
+        fullHtml += `</tbody></table>${isLastPage ? `<div class="print-footer-sign"><div class="sign-box">Class Teacher / In-Charge</div><div class="sign-box">Principal / Authorized Sign</div></div>` : ''}</div>`;
       }
-
       printArea.innerHTML = fullHtml;
     }
 
     function Attendancedownload() {
+      const mode = document.getElementById('viewMode').value;
+      if (mode === 'student') {
+        if (!studentViewRaw) return alert('Please filter records before printing!');
+        return window.print();
+      }
       if (!globalReportData || globalReportData.students.length === 0) {
         return alert('Please filter records before printing!');
       }
@@ -751,26 +1953,17 @@
 
     function openLatestStudentDay(admissionNo) {
       const mode = document.getElementById('viewMode').value;
-      if (mode === 'daily') {
-        const selectedDate = document.getElementById('filterDate').value;
-        return showStudentDay(admissionNo, selectedDate);
-      }
+      if (mode === 'daily') return showStudentDay(admissionNo, document.getElementById('filterDate').value);
       const month = document.getElementById('filterMonth').value;
       const year = document.getElementById('filterYear').value;
       const today = new Date();
-      let day = '01';
-
-      if (today.getFullYear() == year && (today.getMonth() + 1) == month) {
-        day = String(today.getDate()).padStart(2, '0');
-      }
+      let day = (today.getFullYear() == year && (today.getMonth() + 1) == month) ? String(today.getDate()).padStart(2, '0') : '01';
       showStudentDay(admissionNo, `${year}-${String(month).padStart(2, '0')}-${day}`);
     }
 
-    // Always fetches & displays the FULL day's attendance across ALL batches & subjects
     async function showStudentDay(admissionNo, date) {
       const box = document.getElementById('studentDetailBox');
       const tbody = document.getElementById('sessionTableBody');
-
       tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; padding: 12px;">Loading full day attendance...</td></tr>';
       box.style.display = 'block';
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -778,19 +1971,16 @@
       try {
         const res = await fetch(`/api/student-day-details?admission_no=${encodeURIComponent(admissionNo)}&date=${encodeURIComponent(date)}`);
         const data = await res.json();
-
         if (!data.success || !data.student) {
           tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; color: red; padding: 12px;">Student details not available.</td></tr>';
           return;
         }
-
         document.getElementById('detailAvatar').innerText = data.student.admission_no || 'ST';
         document.getElementById('detailName').innerText = data.student.full_name;
         document.getElementById('detailSub').innerText = `Batch: ${data.student.batch_name || '-'} | Date: ${date} (Full Day)`;
 
         const sessionsList = Array.isArray(data.sessions) ? data.sessions : [];
         tbody.innerHTML = '';
-
         if (sessionsList.length === 0) {
           tbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: #64748b; padding: 12px;">No attendance recorded on ${date}.</td></tr>`;
           document.getElementById('detailSummary').innerText = '0 Sessions';
@@ -800,21 +1990,9 @@
         let presentCount = 0;
         sessionsList.forEach((s, i) => {
           if (s.status === 'present') presentCount++;
-
-          let badgeClass = 'a';
-          if (s.status === 'present') badgeClass = 'p';
-          else if (s.status === 'leave') badgeClass = 'l';
-
-          tbody.innerHTML += `
-            <tr>
-              <td>Period ${i + 1}</td>
-              <td>${s.subject_name}</td>
-              <td>${s.user || '-'}</td>
-              <td style="text-align: center;"><span class="badge ${badgeClass}">${s.status.toUpperCase()}</span></td>
-            </tr>
-          `;
+          let badgeClass = s.status === 'present' ? 'p' : (s.status === 'leave' ? 'l' : 'a');
+          tbody.innerHTML += `<tr><td>Period ${i + 1}</td><td>${s.subject_name}</td><td>${s.user || '-'}</td><td style="text-align: center;"><span class="badge ${badgeClass}">${s.status.toUpperCase()}</span></td></tr>`;
         });
-
         document.getElementById('detailSummary').innerText = `${presentCount} / ${sessionsList.length} Attended`;
       } catch (err) {
         tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; color: red; padding: 12px;">Error loading session details.</td></tr>';
