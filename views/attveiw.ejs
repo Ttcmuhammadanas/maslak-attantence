@@ -194,7 +194,7 @@
     .combo-empty { padding: 14px; text-align: center; font-size: 12px; color: #94a3b8; }
 
     /* ==========================================
-       SIMPLE 2-TAB SELECTION MODAL
+       SIMPLE 2-TAB SELECTION MODAL & PUNISH MODAL
        ========================================== */
     .sel-modal-backdrop {
       display: none;
@@ -244,7 +244,7 @@
     }
     .sel-modal-close:hover { background: #e2e8f0; color: #0f172a; }
 
-    /* Simple Tab Bar */
+    /* 2-Tab Bar */
     .sel-tabs {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -286,7 +286,6 @@
       color: #1d4ed8;
     }
 
-    /* Tab Content Area */
     .sel-tab-pane {
       display: none;
       flex-direction: column;
@@ -432,6 +431,98 @@
       gap: 8px;
     }
 
+    /* ==========================================
+       PUNISHMENT TRACKER STYLES
+       ========================================== */
+    .status-a-punished {
+      position: relative;
+      background: #f3e8ff !important;
+      color: #6b21a8 !important;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .status-a-punished::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      right: 2px;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #7e22ce;
+    }
+    .btn-punish-act {
+      padding: 4px 9px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #475569;
+      transition: 0.15s;
+      white-space: nowrap;
+    }
+    .btn-punish-act:hover {
+      background: #fef2f2;
+      border-color: #fca5a5;
+      color: #b91c1c;
+    }
+    .btn-punish-act.is-punished {
+      background: #f3e8ff;
+      border-color: #c084fc;
+      color: #6b21a8;
+    }
+    .btn-punish-act.is-punished:hover {
+      background: #e9d5ff;
+    }
+    .punish-note-sub {
+      display: block;
+      font-size: 10px;
+      color: #6b21a8;
+      font-weight: 600;
+      margin-top: 2px;
+    }
+    .punish-preset-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 10px 0 12px;
+    }
+    .punish-chip {
+      padding: 5px 10px;
+      border-radius: 99px;
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #334155;
+      cursor: pointer;
+    }
+    .punish-chip:hover,
+    .punish-chip.active {
+      background: #f3e8ff;
+      border-color: #a855f7;
+      color: #6b21a8;
+    }
+    .btn-danger-outline {
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 6px;
+      border: 1px solid #fecaca;
+      background: #fef2f2;
+      color: #dc2626;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-danger-outline:hover { background: #fee2e2; }
+    .sum-pill.punished-pill {
+      background: #f3e8ff;
+      color: #6b21a8;
+      border: 1px solid #d8b4fe;
+    }
+
     /* Clean Uniform Table */
     .table-wrapper {
       width: 100%;
@@ -472,11 +563,13 @@
       white-space: normal !important;
       background: #ffffff;
     }
-    .col-name.clickable-name {
+    .col-name.clickable-name,
+    td.clickable-name {
       cursor: pointer;
       transition: background 0.12s ease;
     }
-    .col-name.clickable-name:hover {
+    .col-name.clickable-name:hover,
+    td.clickable-name:hover {
       background: #eff6ff !important;
       color: #1d4ed8;
     }
@@ -489,6 +582,30 @@
     }
     .col-day { width: 26px; font-weight: 600; }
     .col-summary { width: 32px; font-weight: 700; background: #f8fafc; }
+    .col-daily-sub { min-width: 42px; width: 46px; font-weight: 700; }
+
+    /* Overall Student Total % Column (Synced with Student Portal) */
+    .col-total-pct {
+      width: 46px;
+      font-weight: 800;
+      background: #eff6ff;
+      color: #1e3a8a;
+      border-left: 1.5px solid #cbd5e1 !important;
+    }
+    .tot-pct-val {
+      display: block;
+      font-size: 11.5px;
+      font-weight: 800;
+      color: #1d4ed8;
+      line-height: 1.15;
+    }
+    .tot-pct-sub {
+      display: block;
+      font-size: 8.5px;
+      font-weight: 600;
+      color: #64748b;
+      margin-top: 2px;
+    }
 
     tr.stu-group-end td { border-bottom: 1.5px solid #cbd5e1 !important; }
 
@@ -546,6 +663,11 @@
       padding: 2px 7px;
       border-radius: 4px;
       color: #334155;
+    }
+    .legend-tag.punish-legend {
+      background: #f3e8ff;
+      border-color: #d8b4fe;
+      color: #6b21a8;
     }
     .pct-rule-tag {
       background: #f1f5f9;
@@ -663,8 +785,11 @@
       .print-header-right {
         text-align: left;
       }
-      .matrix-table {
-        min-width: 920px;
+      .matrix-table.monthly-scroll {
+        min-width: 960px;
+      }
+      .matrix-table.daily-scroll {
+        min-width: 560px;
       }
       .col-name { width: 155px; }
       .col-day { width: 24px; }
@@ -690,7 +815,8 @@
       .matrix-table { font-size: 9px; min-width: 0 !important; }
       .col-day { width: 20px; }
       .col-name { width: 145px; }
-      .status-p, .status-a, .status-l {
+      .col-total-pct { width: 38px; }
+      .status-p, .status-a, .status-l, .status-a-punished, .col-total-pct {
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
@@ -717,10 +843,11 @@
       <table class="session-table">
         <thead>
           <tr>
-            <th style="width: 75px;">Session</th>
+            <th style="width: 70px;">Session</th>
             <th>Subject</th>
             <th>Teacher</th>
-            <th style="width: 95px; text-align: center;">Status</th>
+            <th style="width: 88px; text-align: center;">Status</th>
+            <th style="width: 125px; text-align: center;">Punishment</th>
           </tr>
         </thead>
         <tbody id="sessionTableBody"></tbody>
@@ -728,7 +855,39 @@
     </div>
   </div>
 
-  <!-- Simple 2-Tab Selection Modal (Students | Subjects) -->
+  <!-- Punishment Entry Modal -->
+  <div class="sel-modal-backdrop no-print" id="punishModal" onclick="if(event.target === this) closePunishModal()">
+    <div class="sel-modal-card" style="max-width: 420px;">
+      <div class="sel-modal-header">
+        <h3>Mark Punishment / Action</h3>
+        <button type="button" class="sel-modal-close" onclick="closePunishModal()" title="Close">×</button>
+      </div>
+      <div style="padding: 14px 16px;">
+        <div id="punishModalMeta" style="font-size: 12.5px; color: #334155; font-weight: 600; background: #f8fafc; padding: 8px 10px; border-radius: 7px; border: 1px solid #e2e8f0;"></div>
+
+        <div class="punish-preset-wrap" id="punishPresetChips">
+          <button type="button" class="punish-chip" onclick="selectPunishPreset('Warning', this)">Warning</button>
+          <button type="button" class="punish-chip" onclick="selectPunishPreset('Imposition', this)">Imposition</button>
+          <button type="button" class="punish-chip" onclick="selectPunishPreset('Fine Paid', this)">Fine Paid</button>
+          <button type="button" class="punish-chip" onclick="selectPunishPreset('Parent Informed', this)">Parent Informed</button>
+          <button type="button" class="punish-chip" onclick="selectPunishPreset('Extra Study', this)">Extra Study</button>
+          <button type="button" class="punish-chip" onclick="selectPunishPreset('Punished', this)">Done ✓</button>
+        </div>
+
+        <label style="display:block; font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 5px;">Punishment Note (Optional)</label>
+        <input type="text" id="punishNoteInput" class="sel-search-inp" style="width: 100%;" placeholder="e.g., Imposition 2 pages / Fine ₹20">
+      </div>
+      <div class="sel-modal-footer" style="justify-content: space-between;">
+        <button type="button" class="btn-danger-outline" id="btnRemovePunish" onclick="removePunishmentFromModal()" style="display: none;">Remove Mark</button>
+        <div style="display: flex; gap: 8px; margin-left: auto;">
+          <button type="button" class="btn-xs" style="height: 36px; padding: 0 14px;" onclick="closePunishModal()">Cancel</button>
+          <button type="button" class="btn-filter" style="height: 36px; background: #7e22ce;" onclick="savePunishmentFromModal()">Save Punished ✓</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Simple 2-Tab Selection Modal (Used in Daily View & Student View) -->
   <div class="sel-modal-backdrop no-print" id="selectionModal" onclick="if(event.target === this) closeSelectionModal()">
     <div class="sel-modal-card">
       <div class="sel-modal-header">
@@ -830,7 +989,7 @@
         </div>
       </div>
 
-      <!-- Searchable Subject Combo (Monthly & Daily View) -->
+      <!-- Searchable Subject Combo (Monthly View Only) -->
       <div class="filter-item" id="subjectDropdownBox">
         <label>Subject</label>
         <div class="combo-wrap">
@@ -841,9 +1000,9 @@
         </div>
       </div>
 
-      <!-- Clean Modal Trigger Button (Student View Only) -->
+      <!-- Clean Modal Trigger Button (Daily View & Student View) -->
       <div class="filter-item wide-btn-item" id="studentModalTriggerBox" style="display: none;">
-        <label>Students & Subjects</label>
+        <label id="modalTriggerLabel">Students & Subjects</label>
         <button type="button" class="btn-open-modal" id="btnOpenSelModal" onclick="openSelectionModal()">
           <span id="modalTriggerText">Select Batch first</span>
           <span>⚙</span>
@@ -896,17 +1055,19 @@
 
       <div class="filter-actions">
         <button type="button" class="btn-filter" onclick="loadAttendance()">Filter</button>
-        <button type="button" class="btn-filter btn-csv-action" id="btnCsvDownload" onclick="downloadStudentCSV()" style="display: none;">CSV</button>
+        <button type="button" class="btn-filter btn-csv-action" id="btnCsvDownload" onclick="downloadCurrentCSV()" style="display: none;">CSV</button>
         <button type="button" class="btn-filter btn-print-action" id="btnDownload" onclick="Attendancedownload()" style="display: none;">Print / PDF</button>
       </div>
     </div>
 
-    <!-- Segmented P / A / L Status Filter Bar (Daily View) -->
+    <!-- Segmented P / A / L / Punishment Status Filter Bar (Daily View) -->
     <div id="dailyStatusSegmentWrap" class="no-print" style="display: none; margin-bottom: 10px;">
-      <div class="status-segment-bar" role="group" aria-label="Filter Daily Status">
+      <div class="status-segment-bar" role="group" aria-label="Filter Daily Status" style="flex-wrap: wrap;">
         <button type="button" class="status-seg-btn active" data-val="all" onclick="setDailyStatusFilter('all', this)">All</button>
         <button type="button" class="status-seg-btn" data-val="present" onclick="setDailyStatusFilter('present', this)">Present (P)</button>
         <button type="button" class="status-seg-btn" data-val="absent" onclick="setDailyStatusFilter('absent', this)">Absent (A)</button>
+        <button type="button" class="status-seg-btn" data-val="unpunished" onclick="setDailyStatusFilter('unpunished', this)">Unpunished (A!)</button>
+        <button type="button" class="status-seg-btn" data-val="punished" onclick="setDailyStatusFilter('punished', this)">Punished (✓)</button>
         <button type="button" class="status-seg-btn" data-val="leave" onclick="setDailyStatusFilter('leave', this)">Leave (L)</button>
         <button type="button" class="status-seg-btn" data-val="unmarked" onclick="setDailyStatusFilter('unmarked', this)">Not Marked (-)</button>
       </div>
@@ -942,17 +1103,154 @@
     let selectedBatchLabel = '';
     let selectedSubjectLabel = 'All Subjects';
 
-    // Student View States
+    // Shared Multi-Select States
     let batchStudentsList = [];
     let selectedStudentIds = new Set();
     let selectedSubjectIds = new Set();
     let studentViewRaw = null;
+    let dailyMultiRaw = null;
+
+    // Active Student Detail Card state
+    let activeDetailContext = { admissionNo: '', date: '', studentName: '' };
+    let activePunishTarget = null;
 
     const BATCH_OPTIONS = [
       { id: 'all', label: 'All Classes', tag: '' },
       ...ALL_BATCHES.map(b => ({ id: String(b.id), label: b.name, tag: '' }))
     ];
 
+    // ==========================================
+    // PUNISHMENT STORAGE & MATCHING HELPERS
+    // ==========================================
+    const PUNISH_STORAGE_KEY = 'att_punishments_v1';
+
+    function normSubKey(name) {
+      return String(name || 'general').trim().toLowerCase();
+    }
+
+    function makePunishKey(admNo, date, subjectName) {
+      return `${String(admNo).trim()}|${String(date).trim()}|${normSubKey(subjectName)}`;
+    }
+
+    function getPunishmentMap() {
+      try {
+        return JSON.parse(localStorage.getItem(PUNISH_STORAGE_KEY) || '{}');
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function savePunishmentMap(map) {
+      try {
+        localStorage.setItem(PUNISH_STORAGE_KEY, JSON.stringify(map));
+      } catch (e) {}
+    }
+
+    function getCellPunishment(admNo, date, subjectName) {
+      const map = getPunishmentMap();
+      const sNorm = normSubKey(subjectName);
+      if (sNorm !== 'all' && sNorm !== 'all subjects') {
+        const exact = map[makePunishKey(admNo, date, subjectName)];
+        if (exact) return exact;
+      } else {
+        const prefix = `${String(admNo).trim()}|${String(date).trim()}|`;
+        const matchedKeys = Object.keys(map).filter(k => k.startsWith(prefix));
+        if (matchedKeys.length > 0) {
+          const notes = matchedKeys.map(k => map[k].note || 'Punished').join(', ');
+          return { note: notes, count: matchedKeys.length };
+        }
+      }
+      return null;
+    }
+
+    function openPunishModal(admNo, date, subjectName, studentName) {
+      activePunishTarget = { admNo, date, subjectName, studentName };
+      const existing = getCellPunishment(admNo, date, subjectName);
+
+      document.getElementById('punishModalMeta').innerHTML = `
+        <div><strong>${studentName || admNo}</strong> (${admNo})</div>
+        <div style="font-size:11.5px; color:#64748b; margin-top:2px;">Date: ${date} • Subject: ${subjectName}</div>
+      `;
+
+      const inp = document.getElementById('punishNoteInput');
+      inp.value = existing ? (existing.note || '') : '';
+      document.getElementById('btnRemovePunish').style.display = existing ? 'inline-block' : 'none';
+
+      document.querySelectorAll('#punishPresetChips .punish-chip').forEach(ch => {
+        ch.classList.toggle('active', existing && ch.innerText.trim() === existing.note);
+      });
+
+      document.getElementById('punishModal').classList.add('open');
+      setTimeout(() => inp.focus(), 50);
+    }
+
+    function closePunishModal() {
+      document.getElementById('punishModal').classList.remove('open');
+      activePunishTarget = null;
+    }
+
+    function selectPunishPreset(label, btnEl) {
+      document.getElementById('punishNoteInput').value = label;
+      document.querySelectorAll('#punishPresetChips .punish-chip').forEach(ch => ch.classList.remove('active'));
+      if (btnEl) btnEl.classList.add('active');
+    }
+
+    function savePunishmentFromModal() {
+      if (!activePunishTarget) return;
+      const { admNo, date, subjectName } = activePunishTarget;
+      const note = document.getElementById('punishNoteInput').value.trim() || 'Punished';
+
+      const map = getPunishmentMap();
+      const key = makePunishKey(admNo, date, subjectName);
+      map[key] = {
+        note,
+        markedAt: new Date().toISOString()
+      };
+      savePunishmentMap(map);
+
+      closePunishModal();
+      refreshAfterPunishChange();
+    }
+
+    function removePunishmentFromModal() {
+      if (!activePunishTarget) return;
+      const { admNo, date, subjectName } = activePunishTarget;
+
+      const map = getPunishmentMap();
+      delete map[makePunishKey(admNo, date, subjectName)];
+      savePunishmentMap(map);
+
+      closePunishModal();
+      refreshAfterPunishChange();
+    }
+
+    function refreshAfterPunishChange() {
+      if (activeDetailContext.admissionNo && activeDetailContext.date) {
+        showStudentDay(activeDetailContext.admissionNo, activeDetailContext.date, true);
+      }
+      const mode = document.getElementById('viewMode').value;
+      if (mode === 'daily' && dailyMultiRaw) {
+        renderDailyMultiReport();
+      } else if (mode === 'student' && studentViewRaw) {
+        renderStudentSheetMatrix();
+      } else if (mode === 'monthly' && globalReportData) {
+        renderPaginatedMatrix(
+          globalReportData,
+          document.getElementById('filterBatch').value,
+          document.getElementById('filterSubject').value || 'all',
+          document.getElementById('filterMonth').value,
+          document.getElementById('filterYear').value
+        );
+      }
+    }
+
+    function escAttr(str) {
+      return String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '"');
+    }
+
+    // ==========================================
+    // PERCENTAGE & SUBJECT HELPERS (Exact Sync)
+    // ==========================================
     function calcAttendancePct(p, a, l, mode) {
       let num = p;
       let den = p + a;
@@ -1046,6 +1344,10 @@
     function openSelectionModal() {
       const batchId = document.getElementById('filterBatch').value;
       if (!batchId) return alert('Please select a Batch first!');
+
+      const mode = document.getElementById('viewMode').value;
+      switchModalTab(mode === 'daily' ? 'subjects' : 'students');
+
       renderModalStudents();
       renderModalSubjects();
       document.getElementById('selectionModal').classList.add('open');
@@ -1065,7 +1367,7 @@
         return alert('Please select at least one subject!');
       }
       closeSelectionModal();
-      loadStudentMonthlySheet(document.getElementById('filterBatch').value);
+      loadAttendance();
     }
 
     function updateModalTriggerSummary() {
@@ -1080,15 +1382,12 @@
       document.getElementById('modalSubCount').innerText = `${selectedSubjectIds.size}/${allSubs.length}`;
     }
 
-    // Populate Batch Filter Dropdowns inside Modal
     function populateModalBatchFilters() {
-      // Student batches dropdown
       const stuBatchSel = document.getElementById('modalStuBatchFilter');
       const uniqueStuBatches = [...new Set(batchStudentsList.map(st => String(st.batch_name || '').trim()).filter(Boolean))].sort();
       stuBatchSel.innerHTML = `<option value="all">All Batches (${batchStudentsList.length})</option>` +
         uniqueStuBatches.map(b => `<option value="${b}">${b}</option>`).join('');
 
-      // Subject batches dropdown
       const subBatchSel = document.getElementById('modalSubBatchFilter');
       const allowedSubs = getAllowedSubjectsList();
       const uniqueSubBatches = [...new Set(allowedSubs.map(s => BATCH_NAME_MAP[String(s.batch_id || '').trim()] || 'General'))].sort();
@@ -1096,7 +1395,6 @@
         uniqueSubBatches.map(b => `<option value="${b}">${b}</option>`).join('');
     }
 
-    // Get currently filtered students in Modal
     function getFilteredModalStudents() {
       const batchFilter = document.getElementById('modalStuBatchFilter').value || 'all';
       const q = String(document.getElementById('modalStuSearch').value || '').trim().toLowerCase();
@@ -1151,7 +1449,6 @@
       updateModalTriggerSummary();
     }
 
-    // ONLY ticks or unticks the currently filtered (visible) students!
     function toggleVisibleStudents(checkState) {
       const visible = getFilteredModalStudents();
       visible.forEach(st => {
@@ -1162,7 +1459,6 @@
       renderModalStudents();
     }
 
-    // Get currently filtered subjects in Modal
     function getFilteredModalSubjects() {
       const subs = getAllowedSubjectsList();
       const batchFilter = document.getElementById('modalSubBatchFilter').value || 'all';
@@ -1218,7 +1514,6 @@
       updateModalTriggerSummary();
     }
 
-    // ONLY ticks or unticks the currently filtered (visible) subjects!
     function toggleVisibleSubjects(checkState) {
       const visible = getFilteredModalSubjects();
       visible.forEach(s => {
@@ -1239,7 +1534,7 @@
       updateModalTriggerSummary();
 
       if (!batchId) return;
-      document.getElementById('modalTriggerText').innerText = 'Loading students...';
+      document.getElementById('modalTriggerText').innerText = 'Loading...';
 
       try {
         const month = document.getElementById('filterMonth').value;
@@ -1318,7 +1613,8 @@
         subInp.value = 'All Subjects';
         selectedSubjectLabel = 'All Subjects';
 
-        if (document.getElementById('viewMode').value === 'student') {
+        const mode = document.getElementById('viewMode').value;
+        if (mode === 'student' || mode === 'daily') {
           loadStudentsForBatch(opt.id);
         }
       }
@@ -1375,6 +1671,7 @@
 
     function closeStudentDetail() {
       document.getElementById('studentDetailBox').style.display = 'none';
+      activeDetailContext = { admissionNo: '', date: '', studentName: '' };
     }
 
     function setDailyStatusFilter(statusVal, btnEl) {
@@ -1382,13 +1679,8 @@
       document.querySelectorAll('#dailyStatusSegmentWrap .status-seg-btn').forEach(b => b.classList.remove('active'));
       if (btnEl) btnEl.classList.add('active');
 
-      if (document.getElementById('viewMode').value === 'daily' && globalReportData) {
-        renderDailyReport(
-          globalReportData,
-          document.getElementById('filterBatch').value,
-          document.getElementById('filterSubject').value,
-          document.getElementById('filterDate').value
-        );
+      if (document.getElementById('viewMode').value === 'daily' && dailyMultiRaw) {
+        renderDailyMultiReport();
       }
     }
 
@@ -1396,6 +1688,7 @@
       const mode = document.getElementById('viewMode').value;
       const isDaily = mode === 'daily';
       const isStudent = mode === 'student';
+      const usesModal = isDaily || isStudent;
 
       document.getElementById('monthFilterBox').style.display = isDaily ? 'none' : '';
       document.getElementById('yearFilterBox').style.display = isDaily ? 'none' : '';
@@ -1403,16 +1696,17 @@
       document.getElementById('dailyStatusSegmentWrap').style.display = isDaily ? 'block' : 'none';
       document.getElementById('pctModeBox').style.display = isDaily ? 'none' : '';
 
-      document.getElementById('subjectDropdownBox').style.display = isStudent ? 'none' : '';
-      document.getElementById('studentModalTriggerBox').style.display = isStudent ? '' : 'none';
+      document.getElementById('subjectDropdownBox').style.display = usesModal ? 'none' : '';
+      document.getElementById('studentModalTriggerBox').style.display = usesModal ? '' : 'none';
+      document.getElementById('modalTriggerLabel').innerText = isDaily ? 'Subjects & Students' : 'Students & Subjects';
 
-      if (isStudent) {
-        document.getElementById('reportHeading').innerText = 'Student Subject-Wise Monthly Sheet';
+      if (usesModal) {
+        document.getElementById('reportHeading').innerText = isDaily
+          ? 'Daily Attendance Report (Multi-Subject)'
+          : 'Student Subject-Wise Monthly Sheet';
         const batchId = document.getElementById('filterBatch').value;
         if (batchId) loadStudentsForBatch(batchId);
         else updateModalTriggerSummary();
-      } else if (isDaily) {
-        document.getElementById('reportHeading').innerText = 'Daily Attendance Report';
       } else {
         document.getElementById('reportHeading').innerText = 'Monthly Attendance Matrix';
       }
@@ -1422,6 +1716,8 @@
       closeStudentDetail();
       globalReportData = null;
       studentViewRaw = null;
+      dailyMultiRaw = null;
+
       document.getElementById('printArea').innerHTML = `
         <table class="matrix-table" style="min-width: 0;">
           <tbody>
@@ -1444,19 +1740,10 @@
 
       if (!batch_id) return alert('Please select a batch!');
       if (mode === 'student') return loadStudentMonthlySheet(batch_id);
+      if (mode === 'daily') return loadDailyMultiSubjectReport(batch_id);
 
-      let month, year, selectedDate = '';
-      if (mode === 'daily') {
-        selectedDate = document.getElementById('filterDate').value;
-        if (!selectedDate) return alert('Please select a date!');
-        const [yStr, mStr] = selectedDate.split('-');
-        year = parseInt(yStr, 10);
-        month = parseInt(mStr, 10);
-      } else {
-        month = document.getElementById('filterMonth').value;
-        year = document.getElementById('filterYear').value;
-      }
-
+      const month = document.getElementById('filterMonth').value;
+      const year = document.getElementById('filterYear').value;
       const printArea = document.getElementById('printArea');
       printArea.innerHTML = '<div style="padding: 20px; text-align: center; color: #475569;">Loading report data...</div>';
 
@@ -1471,25 +1758,287 @@
         }
 
         globalReportData = data;
-        if (mode === 'daily') {
-          document.getElementById('dailyStatusSegmentWrap').style.display = 'block';
-          renderDailyReport(data, batch_id, subject_id, selectedDate);
-        } else {
-          document.getElementById('dailyStatusSegmentWrap').style.display = 'none';
-          renderPaginatedMatrix(data, batch_id, subject_id, month, year);
-        }
+        document.getElementById('dailyStatusSegmentWrap').style.display = 'none';
+        renderPaginatedMatrix(data, batch_id, subject_id, month, year);
         downloadBtn.style.display = 'inline-block';
       } catch (err) {
         printArea.innerHTML = '<div style="padding: 20px; text-align: center; color: red;">Failed to load attendance report.</div>';
       }
     }
 
+    // ==========================================
+    // DAILY MULTI-SUBJECT REPORT LOADER & RENDERER
+    // ==========================================
+    async function loadDailyMultiSubjectReport(batch_id) {
+      const selectedDate = document.getElementById('filterDate').value;
+      if (!selectedDate) return alert('Please select a date!');
+
+      if (selectedStudentIds.size === 0 || selectedSubjectIds.size === 0) {
+        openSelectionModal();
+        return;
+      }
+
+      const [yStr, mStr, dStr] = selectedDate.split('-');
+      const year = parseInt(yStr, 10);
+      const month = parseInt(mStr, 10);
+      const dayNum = parseInt(dStr, 10);
+
+      const allSubs = getAllowedSubjectsList();
+      const targetSubs = allSubs.filter(s => selectedSubjectIds.has(String(s.id)));
+      if (targetSubs.length === 0) { openSelectionModal(); return; }
+
+      const printArea = document.getElementById('printArea');
+      printArea.innerHTML = '<div style="padding: 20px; text-align: center; color: #475569;">Loading daily multi-subject report...</div>';
+
+      try {
+        const requests = targetSubs.map(sub =>
+          fetch(`/api/monthly-matrix?batch_id=all&subject_id=${encodeURIComponent(sub.id)}&month=${month}&year=${year}`)
+            .then(r => r.json())
+            .then(data => ({ sub, data }))
+            .catch(() => ({ sub, data: null }))
+        );
+
+        const results = await Promise.all(requests);
+        const attBySub = {};
+        const studentsMap = {};
+        const teacherSet = new Set();
+
+        batchStudentsList.forEach(st => { studentsMap[String(st.admission_no)] = st; });
+
+        results.forEach(({ sub, data }) => {
+          const sId = String(sub.id);
+          if (data && data.success) {
+            if (data.markedTeachers && data.markedTeachers !== '-') {
+              String(data.markedTeachers).split(',').forEach(t => { if (t.trim()) teacherSet.add(t.trim()); });
+            }
+            if (Array.isArray(data.students)) {
+              data.students.forEach(st => {
+                const adm = String(st.admission_no);
+                if (!studentsMap[adm]) studentsMap[adm] = st;
+              });
+            }
+            attBySub[sId] = data.attMap || {};
+          } else {
+            attBySub[sId] = {};
+          }
+        });
+
+        dailyMultiRaw = {
+          batch_id,
+          selectedDate,
+          dayNum,
+          studentsMap,
+          markedTeachers: teacherSet.size ? [...teacherSet].join(', ') : '-',
+          subjects: targetSubs.map((s, idx) => ({
+            id: String(s.id),
+            name: s.name,
+            batchLabel: BATCH_NAME_MAP[String(s.batch_id || '')] || '',
+            code: getTwoLetterCode(s.name, idx)
+          })),
+          attBySub
+        };
+
+        document.getElementById('dailyStatusSegmentWrap').style.display = 'block';
+        renderDailyMultiReport();
+        document.getElementById('btnDownload').style.display = 'inline-block';
+        document.getElementById('btnCsvDownload').style.display = 'inline-block';
+      } catch (err) {
+        printArea.innerHTML = '<div style="padding: 20px; text-align: center; color: red;">Failed to load daily attendance report.</div>';
+      }
+    }
+
+    function renderDailyMultiReport() {
+      if (!dailyMultiRaw) return;
+      const printArea = document.getElementById('printArea');
+      const { selectedDate, dayNum, studentsMap, markedTeachers, subjects, attBySub } = dailyMultiRaw;
+      const activeSubs = subjects.filter(s => selectedSubjectIds.has(s.id));
+      const activeStudents = batchStudentsList.filter(st => selectedStudentIds.has(String(st.admission_no)));
+      const statusFilter = currentDailyStatus;
+      const printedOn = new Date().toLocaleDateString('en-GB');
+
+      if (activeStudents.length === 0 || activeSubs.length === 0) {
+        printArea.innerHTML = '<div style="padding: 18px; text-align: center; color: #64748b;">Please select students and subjects.</div>';
+        return;
+      }
+
+      let stuHasP = 0, stuHasA = 0, stuHasL = 0, stuPunished = 0;
+
+      const enriched = activeStudents.map(stItem => {
+        const admNo = String(stItem.admission_no);
+        const st = studentsMap[admNo] || stItem;
+        let p = 0, a = 0, l = 0, punishedCount = 0, unpunishedA = 0;
+        const subStatuses = {};
+        const subPunish = {};
+
+        activeSubs.forEach(sub => {
+          const stuMap = attBySub[sub.id] ? attBySub[sub.id][admNo] : null;
+          const raw = stuMap ? stuMap[dayNum] : null;
+          const val = raw ? String(raw).trim().toLowerCase() : 'unmarked';
+          subStatuses[sub.id] = val;
+
+          const pInfo = getCellPunishment(admNo, selectedDate, sub.name);
+          subPunish[sub.id] = pInfo;
+          if (pInfo) punishedCount++;
+
+          if (val === 'present') p++;
+          else if (val === 'absent') {
+            a++;
+            if (!pInfo) unpunishedA++;
+          }
+          else if (val === 'leave') l++;
+        });
+
+        const isAllUnmarked = (p === 0 && a === 0 && l === 0);
+        if (p > 0) stuHasP++;
+        if (a > 0) stuHasA++;
+        if (l > 0) stuHasL++;
+        if (punishedCount > 0) stuPunished++;
+
+        return { st, admNo, p, a, l, punishedCount, unpunishedA, isAllUnmarked, subStatuses, subPunish };
+      });
+
+      const filteredList = enriched.filter(item => {
+        if (statusFilter === 'all') return true;
+        if (statusFilter === 'present') return item.p > 0;
+        if (statusFilter === 'absent') return item.a > 0;
+        if (statusFilter === 'unpunished') return item.unpunishedA > 0;
+        if (statusFilter === 'punished') return item.punishedCount > 0;
+        if (statusFilter === 'leave') return item.l > 0;
+        if (statusFilter === 'unmarked') return item.isAllUnmarked;
+        return true;
+      });
+
+      const filterLabelMap = {
+        all: 'All Students',
+        present: 'Has Present (P)',
+        absent: 'Has Absent (A)',
+        unpunished: 'Unpunished Absent (A!)',
+        punished: 'Punished (✓)',
+        leave: 'Has Leave (L)',
+        unmarked: 'Not Marked (-)'
+      };
+
+      const legendHtml = activeSubs.map(s =>
+        `<span class="legend-tag"><strong>${s.code}</strong>: ${s.name}${s.batchLabel && s.batchLabel !== selectedBatchLabel ? ` (${s.batchLabel})` : ''}</span>`
+      ).join('') + `<span class="legend-tag punish-legend"><strong>A✓</strong> = Punishment Given</span>`;
+
+      const pageSize = 32;
+      const totalPages = Math.max(1, Math.ceil(filteredList.length / pageSize));
+      let fullHtml = '';
+
+      for (let pIdx = 0; pIdx < totalPages; pIdx++) {
+        const pageRows = filteredList.slice(pIdx * pageSize, (pIdx + 1) * pageSize);
+        const pageClass = pIdx > 0 ? 'print-page page-break' : 'print-page';
+        const isFirstPage = pIdx === 0;
+        const isLastPage = pIdx === totalPages - 1;
+
+        fullHtml += `
+          <div class="${pageClass}">
+            ${isFirstPage ? `
+              <div class="print-header">
+                <div class="print-header-left">
+                  <h3>Daily Attendance Report — ${selectedDate}</h3>
+                  <div class="print-meta-row">
+                    <span>Batch: <strong>${selectedBatchLabel || 'All Classes'}</strong></span>
+                    <span>Subjects: <strong>${activeSubs.length}</strong></span>
+                    <span>Filter: <strong>${filterLabelMap[statusFilter]}</strong></span>
+                  </div>
+                </div>
+                <div class="print-header-right">
+                  <div class="print-teacher-lbl">Marked Teacher</div>
+                  <p class="print-teacher-val">${markedTeachers}</p>
+                  <div style="font-size: 9.5px; color: #64748b;">Printed: ${printedOn}</div>
+                </div>
+              </div>
+
+              <div class="legend-inline">${legendHtml}</div>
+
+              <div class="daily-summary-strip" style="margin-bottom: 8px;">
+                <span class="sum-pill all">Students: ${enriched.length}</span>
+                <span class="sum-pill p">Present (P): ${stuHasP}</span>
+                <span class="sum-pill a">Absent (A): ${stuHasA}</span>
+                <span class="sum-pill l">Leave (L): ${stuHasL}</span>
+                <span class="sum-pill punished-pill">Punished (✓): ${stuPunished}</span>
+              </div>
+            ` : ''}
+
+            <table class="matrix-table daily-scroll" style="table-layout: auto;">
+              <thead>
+                <tr>
+                  <th style="width: 38px;">#</th>
+                  <th style="width: 58px;">Roll</th>
+                  <th style="text-align:left; padding-left:8px; min-width: 150px;">Student Name</th>
+                  ${activeSubs.map(s => `<th class="col-daily-sub" title="${s.name}">${s.code}</th>`).join('')}
+                  <th class="col-summary">P</th>
+                  <th class="col-summary">A</th>
+                  <th class="col-summary">L</th>
+                </tr>
+              </thead>
+              <tbody>`;
+
+        if (pageRows.length === 0) {
+          fullHtml += `<tr><td colspan="${6 + activeSubs.length}" style="padding: 18px; color: #64748b;">No students found for "${filterLabelMap[statusFilter]}" on ${selectedDate}.</td></tr>`;
+        } else {
+          pageRows.forEach((item, idx) => {
+            const serialNo = (pIdx * pageSize) + idx + 1;
+            const rollNo = item.st.roll_no || item.admNo || '-';
+
+            const subCells = activeSubs.map(sub => {
+              const val = item.subStatuses[sub.id];
+              const pInfo = item.subPunish[sub.id];
+              if (val === 'present') return `<td class="status-p" onclick="showStudentDay('${item.admNo}', '${selectedDate}')" title="${sub.name}: Present">P</td>`;
+              if (val === 'absent') {
+                if (pInfo) {
+                  return `<td class="status-a-punished" onclick="showStudentDay('${item.admNo}', '${selectedDate}')" title="${sub.name}: Absent • Punished (${escAttr(pInfo.note)})">A✓</td>`;
+                }
+                return `<td class="status-a" onclick="showStudentDay('${item.admNo}', '${selectedDate}')" title="${sub.name}: Absent (Click to mark punishment)">A</td>`;
+              }
+              if (val === 'leave') return `<td class="status-l" onclick="showStudentDay('${item.admNo}', '${selectedDate}')" title="${sub.name}: Leave">L</td>`;
+              return `<td class="status-empty" onclick="showStudentDay('${item.admNo}', '${selectedDate}')" title="${sub.name}: Not Marked">·</td>`;
+            }).join('');
+
+            fullHtml += `
+              <tr>
+                <td>${serialNo}</td>
+                <td><strong>${rollNo}</strong></td>
+                <td class="clickable-name" style="text-align:left; padding-left:8px; font-weight: 600;" onclick="showStudentDay('${item.admNo}', '${selectedDate}')" title="Click to view full day card">
+                  ${item.st.full_name || '-'}
+                </td>
+                ${subCells}
+                <td class="total-p">${item.p}</td>
+                <td class="total-a">${item.a}</td>
+                <td class="total-l">${item.l}</td>
+              </tr>`;
+          });
+        }
+
+        fullHtml += `
+              </tbody>
+            </table>
+            ${isLastPage ? `
+              <div class="print-footer-sign">
+                <div class="sign-box">Class Teacher / In-Charge</div>
+                <div class="sign-box">Principal / Authorized Sign</div>
+              </div>` : ''}
+          </div>`;
+      }
+
+      printArea.innerHTML = fullHtml;
+    }
+
+    // ==========================================
+    // STUDENT SUBJECT-WISE MONTHLY SHEET
+    // (With Overall Total % matching Student Portal)
+    // ==========================================
     async function loadStudentMonthlySheet(batch_id) {
       const month = parseInt(document.getElementById('filterMonth').value, 10);
       const year = parseInt(document.getElementById('filterYear').value, 10);
       const printArea = document.getElementById('printArea');
 
-      if (selectedStudentIds.size === 0) { openSelectionModal(); return; }
+      if (selectedStudentIds.size === 0 || selectedSubjectIds.size === 0) {
+        openSelectionModal();
+        return;
+      }
 
       const allSubs = getAllowedSubjectsList();
       const targetSubs = allSubs.filter(s => selectedSubjectIds.has(String(s.id)));
@@ -1568,7 +2117,7 @@
 
       const legendHtml = activeSubs.map(s =>
         `<span class="legend-tag"><strong>${s.code}</strong>: ${s.name}${s.batchLabel && s.batchLabel !== selectedBatchLabel ? ` (${s.batchLabel})` : ''}</span>`
-      ).join('');
+      ).join('') + `<span class="legend-tag punish-legend"><strong>A✓</strong> = Punishment Given</span>`;
 
       const subCount = activeSubs.length;
       const maxRowsPerPage = 30;
@@ -1602,7 +2151,7 @@
               <div class="legend-inline">${legendHtml}</div>
             ` : ''}
 
-            <table class="matrix-table">
+            <table class="matrix-table monthly-scroll">
               <thead>
                 <tr>
                   <th class="col-roll">Roll</th>
@@ -1613,6 +2162,7 @@
                   <th class="col-summary">A</th>
                   <th class="col-summary">L</th>
                   <th class="col-summary">%</th>
+                  <th class="col-total-pct" title="Overall Student Percentage (${pctLabel})">Tot %</th>
                 </tr>
               </thead>
               <tbody>`;
@@ -1622,7 +2172,9 @@
           const student = studentsMap[admNo] || stItem;
           const rollNo = student.roll_no || admNo || String((pIdx * studentsPerPage) + idx + 1).padStart(2, '0');
 
-          activeSubs.forEach((sub, rIdx) => {
+          // 1. Pre-compute subject rows + Overall Student Total (P, A, L, %)
+          let grandP = 0, grandA = 0, grandL = 0;
+          const subRowsData = activeSubs.map(sub => {
             let p = 0, a = 0, l = 0;
             const stuMap = attBySub[sub.id] ? attBySub[sub.id][admNo] : null;
             const cells = [];
@@ -1633,13 +2185,18 @@
               const fullDate = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
               if (st === 'present') {
-                p++;
+                p++; grandP++;
                 cells.push(`<td class="status-p" onclick="showStudentDay('${admNo}', '${fullDate}')" title="${sub.name} (${fullDate})">P</td>`);
               } else if (st === 'absent') {
-                a++;
-                cells.push(`<td class="status-a" onclick="showStudentDay('${admNo}', '${fullDate}')" title="${sub.name} (${fullDate})">A</td>`);
+                a++; grandA++;
+                const pInfo = getCellPunishment(admNo, fullDate, sub.name);
+                if (pInfo) {
+                  cells.push(`<td class="status-a-punished" onclick="showStudentDay('${admNo}', '${fullDate}')" title="${sub.name} (${fullDate}) • Punished: ${escAttr(pInfo.note)}">A✓</td>`);
+                } else {
+                  cells.push(`<td class="status-a" onclick="showStudentDay('${admNo}', '${fullDate}')" title="${sub.name} (${fullDate}) • Click to mark punishment">A</td>`);
+                }
               } else if (st === 'leave') {
-                l++;
+                l++; grandL++;
                 cells.push(`<td class="status-l" onclick="showStudentDay('${admNo}', '${fullDate}')" title="${sub.name} (${fullDate})">L</td>`);
               } else {
                 cells.push(`<td class="status-empty" onclick="showStudentDay('${admNo}', '${fullDate}')" title="${sub.name} (${fullDate})">·</td>`);
@@ -1647,6 +2204,15 @@
             }
 
             const pct = calcAttendancePct(p, a, l, pctMode);
+            return { sub, p, a, l, pct, cellsHtml: cells.join('') };
+          });
+
+          const grandPct = calcAttendancePct(grandP, grandA, grandL, pctMode);
+          const grandNum = (pctMode === 'leave_present') ? (grandP + grandL) : grandP;
+          const grandDen = (pctMode === 'exclude_leave') ? (grandP + grandA) : (grandP + grandA + grandL);
+
+          // 2. Render each subject row + rowspan Total % on first row
+          subRowsData.forEach((rowObj, rIdx) => {
             const isFirstRow = rIdx === 0;
             const isLastRow = rIdx === subCount - 1;
             fullHtml += `<tr${isLastRow ? ' class="stu-group-end"' : ''}>`;
@@ -1660,13 +2226,22 @@
             }
 
             fullHtml += `
-                <td class="col-sub" title="${sub.name}">${sub.code}</td>
-                ${cells.join('')}
-                <td class="total-p">${p}</td>
-                <td class="total-a">${a}</td>
-                <td class="total-l">${l}</td>
-                <td class="total-pct">${pct}%</td>
-              </tr>`;
+                <td class="col-sub" title="${rowObj.sub.name}">${rowObj.sub.code}</td>
+                ${rowObj.cellsHtml}
+                <td class="total-p">${rowObj.p}</td>
+                <td class="total-a">${rowObj.a}</td>
+                <td class="total-l">${rowObj.l}</td>
+                <td class="total-pct">${rowObj.pct}%</td>`;
+
+            if (isFirstRow) {
+              fullHtml += `
+                <td class="col-total-pct" rowspan="${subCount}" title="Overall (${pctLabel}): P=${grandP}, A=${grandA}, L=${grandL}">
+                  <span class="tot-pct-val">${grandPct}%</span>
+                  <span class="tot-pct-sub">${grandNum}/${grandDen}</span>
+                </td>`;
+            }
+
+            fullHtml += `</tr>`;
           });
         });
 
@@ -1684,6 +2259,48 @@
       printArea.innerHTML = fullHtml;
     }
 
+    // ==========================================
+    // CSV DOWNLOAD (Includes Overall Total %)
+    // ==========================================
+    function downloadCurrentCSV() {
+      const mode = document.getElementById('viewMode').value;
+      if (mode === 'daily') return downloadDailyCSV();
+      if (mode === 'student') return downloadStudentCSV();
+    }
+
+    function downloadDailyCSV() {
+      if (!dailyMultiRaw) return alert('No daily report loaded!');
+      const { selectedDate, dayNum, studentsMap, subjects, attBySub } = dailyMultiRaw;
+      const activeSubs = subjects.filter(s => selectedSubjectIds.has(s.id));
+      const activeStudents = batchStudentsList.filter(st => selectedStudentIds.has(String(st.admission_no)));
+
+      const headers = ['Roll', 'Adm No', 'Student Name', 'Batch', ...activeSubs.map(s => `${s.code} (${s.name})`), 'P', 'A', 'L'];
+      const rows = [headers];
+
+      activeStudents.forEach(stItem => {
+        const admNo = String(stItem.admission_no);
+        const st = studentsMap[admNo] || stItem;
+        let p = 0, a = 0, l = 0;
+
+        const vals = activeSubs.map(sub => {
+          const stuMap = attBySub[sub.id] ? attBySub[sub.id][admNo] : null;
+          const v = (stuMap && stuMap[dayNum]) ? String(stuMap[dayNum]).trim().toLowerCase() : '';
+          if (v === 'present') { p++; return 'P'; }
+          if (v === 'absent') {
+            a++;
+            const pInfo = getCellPunishment(admNo, selectedDate, sub.name);
+            return pInfo ? `A (Punished: ${pInfo.note})` : 'A';
+          }
+          if (v === 'leave') { l++; return 'L'; }
+          return '-';
+        });
+
+        rows.push([st.roll_no || admNo, admNo, st.full_name || '-', st.batch_name || '-', ...vals, p, a, l]);
+      });
+
+      triggerCSVDownload(rows, `daily_attendance_${selectedDate}.csv`);
+    }
+
     function downloadStudentCSV() {
       if (!studentViewRaw) return alert('No student report loaded!');
       const { month, year, daysInMonth, studentsMap, subjects, attBySub } = studentViewRaw;
@@ -1691,12 +2308,8 @@
       const activeStudents = batchStudentsList.filter(st => selectedStudentIds.has(String(st.admission_no)));
       const pctMode = getCurrentPctMode();
 
-      if (activeStudents.length === 0 || activeSubs.length === 0) {
-        return alert('Please select at least one student and subject!');
-      }
-
       const dayHeaders = Array.from({ length: daysInMonth }, (_, i) => String(i + 1));
-      const headers = ['Roll', 'Adm No', 'Student Name', 'Sub Code', 'Subject', ...dayHeaders, 'P', 'A', 'L', `% (${getPctModeLabel(pctMode)})`];
+      const headers = ['Roll', 'Adm No', 'Student Name', 'Sub Code', 'Subject', ...dayHeaders, 'P', 'A', 'L', `Sub %`, `Total % (${getPctModeLabel(pctMode)})`];
       const rows = [headers];
 
       activeStudents.forEach(stItem => {
@@ -1704,142 +2317,55 @@
         const student = studentsMap[admNo] || stItem;
         const rollNo = student.roll_no || admNo;
 
-        activeSubs.forEach(sub => {
+        let grandP = 0, grandA = 0, grandL = 0;
+        const tempSubRows = activeSubs.map(sub => {
           let p = 0, a = 0, l = 0;
           const stuMap = attBySub[sub.id] ? attBySub[sub.id][admNo] : null;
           const dayVals = [];
 
           for (let d = 1; d <= daysInMonth; d++) {
+            const fullDate = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
             const st = (stuMap && stuMap[d]) ? String(stuMap[d]).trim().toLowerCase() : '';
-            if (st === 'present') { p++; dayVals.push('P'); }
-            else if (st === 'absent') { a++; dayVals.push('A'); }
-            else if (st === 'leave') { l++; dayVals.push('L'); }
+            if (st === 'present') { p++; grandP++; dayVals.push('P'); }
+            else if (st === 'absent') {
+              a++; grandA++;
+              const pInfo = getCellPunishment(admNo, fullDate, sub.name);
+              dayVals.push(pInfo ? 'A✓' : 'A');
+            }
+            else if (st === 'leave') { l++; grandL++; dayVals.push('L'); }
             else dayVals.push('-');
           }
 
           const pct = calcAttendancePct(p, a, l, pctMode) + '%';
-          rows.push([rollNo, admNo, student.full_name || '-', sub.code, sub.name, ...dayVals, p, a, l, pct]);
+          return { sub, dayVals, p, a, l, pct };
+        });
+
+        const grandPct = calcAttendancePct(grandP, grandA, grandL, pctMode) + '%';
+
+        tempSubRows.forEach(r => {
+          rows.push([rollNo, admNo, student.full_name || '-', r.sub.code, r.sub.name, ...r.dayVals, r.p, r.a, r.l, r.pct, grandPct]);
         });
       });
 
+      triggerCSVDownload(rows, `attendance_sheet_${year}_${String(month).padStart(2, '0')}.csv`);
+    }
+
+    function triggerCSVDownload(rows, filename) {
       const csvContent = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `attendance_sheet_${year}_${String(month).padStart(2, '0')}.csv`;
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     }
 
-    function renderDailyReport(data, batch_id, subject_id, selectedDate) {
-      const printArea = document.getElementById('printArea');
-      const isAllBatch = batch_id === 'all';
-      const batchText = selectedBatchLabel || 'All Classes';
-      const subjectText = selectedSubjectLabel || 'All Subjects';
-      const statusFilter = currentDailyStatus;
-      const dayNum = parseInt(selectedDate.split('-')[2], 10);
-      const markedTeacherName = data.markedTeachers || '-';
-      const printedOn = new Date().toLocaleDateString('en-GB');
-
-      let studentList = [...data.students].sort((a, b) => {
-        const admA = parseInt(String(a.roll_no || a.admission_no).replace(/\D/g, '')) || 0;
-        const admB = parseInt(String(b.roll_no || b.admission_no).replace(/\D/g, '')) || 0;
-        return admA - admB;
-      });
-
-      let pTotal = 0, aTotal = 0, lTotal = 0;
-      const enriched = studentList.map(st => {
-        const rawStatus = (data.attMap[st.admission_no] && data.attMap[st.admission_no][dayNum])
-          ? String(data.attMap[st.admission_no][dayNum]).trim().toLowerCase()
-          : 'unmarked';
-        if (rawStatus === 'present') pTotal++;
-        else if (rawStatus === 'absent') aTotal++;
-        else if (rawStatus === 'leave') lTotal++;
-        return { ...st, dayStatus: rawStatus };
-      });
-
-      const filteredList = statusFilter === 'all' ? enriched : enriched.filter(st => st.dayStatus === statusFilter);
-      const filterLabelMap = { all: 'All Students', present: 'Present Only (P)', absent: 'Absent Only (A)', leave: 'Leave Only (L)', unmarked: 'Not Marked (-)' };
-      const pageSize = 35;
-      const totalPages = Math.max(1, Math.ceil(filteredList.length / pageSize));
-      let fullHtml = '';
-
-      for (let pIdx = 0; pIdx < totalPages; pIdx++) {
-        const pageStudents = filteredList.slice(pIdx * pageSize, (pIdx + 1) * pageSize);
-        const pageClass = pIdx > 0 ? 'print-page page-break' : 'print-page';
-        const isFirstPage = pIdx === 0;
-        const isLastPage = pIdx === totalPages - 1;
-
-        fullHtml += `
-          <div class="${pageClass}">
-            ${isFirstPage ? `
-              <div class="print-header">
-                <div class="print-header-left">
-                  <h3>Daily Attendance Report</h3>
-                  <div class="print-meta-row">
-                    <span>Date: <strong>${selectedDate}</strong></span>
-                    <span>Batch: <strong>${isAllBatch ? 'All Classes' : batchText}</strong></span>
-                    <span>Subject: <strong>${subjectText}</strong></span>
-                    <span>Filter: <strong>${filterLabelMap[statusFilter]}</strong></span>
-                  </div>
-                </div>
-                <div class="print-header-right">
-                  <div class="print-teacher-lbl">Marked Teacher</div>
-                  <p class="print-teacher-val">${markedTeacherName}</p>
-                  <div style="font-size: 9.5px; color: #64748b;">Printed: ${printedOn}</div>
-                </div>
-              </div>
-              <div class="daily-summary-strip" style="margin-bottom: 8px;">
-                <span class="sum-pill all">Total: ${enriched.length}</span>
-                <span class="sum-pill p">Present (P): ${pTotal}</span>
-                <span class="sum-pill a">Absent (A): ${aTotal}</span>
-                <span class="sum-pill l">Leave (L): ${lTotal}</span>
-              </div>
-            ` : ''}
-            <table class="matrix-table" style="table-layout: auto; min-width: 580px;">
-              <thead>
-                <tr>
-                  <th style="width: 42px;">#</th>
-                  <th style="width: 65px;">Roll No</th>
-                  <th style="width: 100px;">Adm No</th>
-                  <th style="text-align:left; padding-left:10px;">Student Name</th>
-                  <th style="width: 145px;">Batch</th>
-                  <th style="width: 110px;">Status</th>
-                </tr>
-              </thead>
-              <tbody>`;
-
-        if (pageStudents.length === 0) {
-          fullHtml += `<tr><td colspan="6" style="padding: 18px; color: #64748b;">No students found for "${filterLabelMap[statusFilter]}" on ${selectedDate}.</td></tr>`;
-        } else {
-          pageStudents.forEach((st, idx) => {
-            const serialNo = (pIdx * pageSize) + idx + 1;
-            const rollNo = st.roll_no || st.admission_no || '-';
-            let statusCell = `<td class="status-empty">Not Marked</td>`;
-            if (st.dayStatus === 'present') statusCell = `<td class="status-p">P (Present)</td>`;
-            else if (st.dayStatus === 'absent') statusCell = `<td class="status-a">A (Absent)</td>`;
-            else if (st.dayStatus === 'leave') statusCell = `<td class="status-l">L (Leave)</td>`;
-
-            fullHtml += `
-              <tr style="cursor: pointer;" onclick="showStudentDay('${st.admission_no}', '${selectedDate}')">
-                <td>${serialNo}</td>
-                <td><strong>${rollNo}</strong></td>
-                <td>${st.admission_no}</td>
-                <td class="clickable-name" style="text-align:left; padding-left:10px; font-weight: 600;">${st.full_name || '-'}</td>
-                <td>${st.batch_name || '-'}</td>
-                ${statusCell}
-              </tr>`;
-          });
-        }
-
-        fullHtml += `</tbody></table>${isLastPage ? `<div class="print-footer-sign"><div class="sign-box">Class Teacher / In-Charge</div><div class="sign-box">Principal / Authorized Sign</div></div>` : ''}</div>`;
-      }
-      printArea.innerHTML = fullHtml;
-    }
-
+    // ==========================================
+    // MONTHLY MATRIX (SINGLE SUBJECT / ALL)
+    // ==========================================
     function renderPaginatedMatrix(data, batch_id, subject_id, month, year) {
       const printArea = document.getElementById('printArea');
       const isAllBatch = batch_id === 'all';
@@ -1880,6 +2406,7 @@
                     <span>Batch: <strong>${isAllBatch ? 'All Classes' : batchText}</strong></span>
                     <span>Subject: <strong>${subjectText}</strong></span>
                     <span class="pct-rule-tag">% Rule: ${pctLabel}</span>
+                    <span class="legend-tag punish-legend"><strong>A✓</strong> = Punished</span>
                   </div>
                 </div>
                 <div class="print-header-right">
@@ -1889,7 +2416,7 @@
                 </div>
               </div>
             ` : ''}
-            <table class="matrix-table">
+            <table class="matrix-table monthly-scroll">
               <thead>
                 <tr>
                   <th class="col-roll">Roll</th>
@@ -1914,7 +2441,15 @@
             const fullDate = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
             if (status === 'present') { p++; cells.push(`<td class="status-p" onclick="showStudentDay('${admNo}', '${fullDate}')">P</td>`); }
             else if (status === 'leave') { l++; cells.push(`<td class="status-l" onclick="showStudentDay('${admNo}', '${fullDate}')">L</td>`); }
-            else if (status === 'absent') { a++; cells.push(`<td class="status-a" onclick="showStudentDay('${admNo}', '${fullDate}')">A</td>`); }
+            else if (status === 'absent') {
+              a++;
+              const pInfo = getCellPunishment(admNo, fullDate, subject_id === 'all' ? 'all' : subjectText);
+              if (pInfo) {
+                cells.push(`<td class="status-a-punished" onclick="showStudentDay('${admNo}', '${fullDate}')" title="Punished: ${escAttr(pInfo.note)}">A✓</td>`);
+              } else {
+                cells.push(`<td class="status-a" onclick="showStudentDay('${admNo}', '${fullDate}')" title="Click to view / mark punishment">A</td>`);
+              }
+            }
             else { cells.push(`<td class="status-empty" onclick="showStudentDay('${admNo}', '${fullDate}')">·</td>`); }
           }
 
@@ -1941,11 +2476,9 @@
 
     function Attendancedownload() {
       const mode = document.getElementById('viewMode').value;
-      if (mode === 'student') {
-        if (!studentViewRaw) return alert('Please filter records before printing!');
-        return window.print();
-      }
-      if (!globalReportData || globalReportData.students.length === 0) {
+      if (mode === 'student' && !studentViewRaw) return alert('Please filter records before printing!');
+      if (mode === 'daily' && !dailyMultiRaw) return alert('Please filter records before printing!');
+      if (mode === 'monthly' && (!globalReportData || globalReportData.students.length === 0)) {
         return alert('Please filter records before printing!');
       }
       window.print();
@@ -1961,20 +2494,27 @@
       showStudentDay(admissionNo, `${year}-${String(month).padStart(2, '0')}-${day}`);
     }
 
-    async function showStudentDay(admissionNo, date) {
+    async function showStudentDay(admissionNo, date, skipScroll = false) {
       const box = document.getElementById('studentDetailBox');
       const tbody = document.getElementById('sessionTableBody');
-      tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; padding: 12px;">Loading full day attendance...</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 12px;">Loading full day attendance...</td></tr>';
       box.style.display = 'block';
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (!skipScroll) window.scrollTo({ top: 0, behavior: 'smooth' });
 
       try {
         const res = await fetch(`/api/student-day-details?admission_no=${encodeURIComponent(admissionNo)}&date=${encodeURIComponent(date)}`);
         const data = await res.json();
         if (!data.success || !data.student) {
-          tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; color: red; padding: 12px;">Student details not available.</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: red; padding: 12px;">Student details not available.</td></tr>';
           return;
         }
+
+        activeDetailContext = {
+          admissionNo,
+          date,
+          studentName: data.student.full_name || admissionNo
+        };
+
         document.getElementById('detailAvatar').innerText = data.student.admission_no || 'ST';
         document.getElementById('detailName').innerText = data.student.full_name;
         document.getElementById('detailSub').innerText = `Batch: ${data.student.batch_name || '-'} | Date: ${date} (Full Day)`;
@@ -1982,7 +2522,7 @@
         const sessionsList = Array.isArray(data.sessions) ? data.sessions : [];
         tbody.innerHTML = '';
         if (sessionsList.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: #64748b; padding: 12px;">No attendance recorded on ${date}.</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: #64748b; padding: 12px;">No attendance recorded on ${date}.</td></tr>`;
           document.getElementById('detailSummary').innerText = '0 Sessions';
           return;
         }
@@ -1991,11 +2531,38 @@
         sessionsList.forEach((s, i) => {
           if (s.status === 'present') presentCount++;
           let badgeClass = s.status === 'present' ? 'p' : (s.status === 'leave' ? 'l' : 'a');
-          tbody.innerHTML += `<tr><td>Period ${i + 1}</td><td>${s.subject_name}</td><td>${s.user || '-'}</td><td style="text-align: center;"><span class="badge ${badgeClass}">${s.status.toUpperCase()}</span></td></tr>`;
+
+          const pInfo = getCellPunishment(admissionNo, date, s.subject_name);
+          let punishCellHtml = '<span style="color:#cbd5e1; font-size:11px;">-</span>';
+
+          if (s.status === 'absent' || pInfo) {
+            const btnCls = pInfo ? 'btn-punish-act is-punished' : 'btn-punish-act';
+            const btnTxt = pInfo ? '✓ Punished' : 'Mark Punished';
+            const noteSub = pInfo && pInfo.note && pInfo.note !== 'Punished'
+              ? `<span class="punish-note-sub">${pInfo.note}</span>`
+              : '';
+
+            punishCellHtml = `
+              <button type="button" class="${btnCls}" onclick="openPunishModal('${escAttr(admissionNo)}', '${escAttr(date)}', '${escAttr(s.subject_name)}', '${escAttr(data.student.full_name)}')">
+                ${btnTxt}
+              </button>
+              ${noteSub}
+            `;
+          }
+
+          tbody.innerHTML += `
+            <tr>
+              <td>Period ${i + 1}</td>
+              <td>${s.subject_name}</td>
+              <td>${s.user || '-'}</td>
+              <td style="text-align: center;"><span class="badge ${badgeClass}">${s.status.toUpperCase()}</span></td>
+              <td style="text-align: center;">${punishCellHtml}</td>
+            </tr>`;
         });
+
         document.getElementById('detailSummary').innerText = `${presentCount} / ${sessionsList.length} Attended`;
       } catch (err) {
-        tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; color: red; padding: 12px;">Error loading session details.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: red; padding: 12px;">Error loading session details.</td></tr>';
       }
     }
   </script>
